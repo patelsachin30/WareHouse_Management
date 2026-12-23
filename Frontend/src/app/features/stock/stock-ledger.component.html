@@ -1,0 +1,91 @@
+<div class="master-page">
+  <header class="page-header">
+    <div>
+      <h1>Stock Management &amp; Ledger</h1>
+      <p>Trader, Lot, Warehouse, Godown &amp; Stack-wise live stock plus immutable movement history</p>
+    </div>
+    <div style="display:flex; gap:8px;">
+      @if (activeTab() === 'summary') {
+        <button mat-flat-button color="primary" (click)="switchTab('summary')">Stock Summary</button>
+        <button mat-stroked-button (click)="switchTab('ledger')">Stock Ledger</button>
+      } @else {
+        <button mat-stroked-button (click)="switchTab('summary')">Stock Summary</button>
+        <button mat-flat-button color="primary" (click)="switchTab('ledger')">Stock Ledger</button>
+      }
+    </div>
+  </header>
+
+  @if (errorMessage(); as err) { <div class="banner error"><mat-icon>error_outline</mat-icon><span>{{ err }}</span></div> }
+
+  @if (activeTab() === 'summary') {
+    <div class="toolbar-card">
+      <button mat-stroked-button [color]="groupBy() === 'trader' ? 'primary' : undefined" (click)="setGroupBy('trader')">Trader-wise</button>
+      <button mat-stroked-button [color]="groupBy() === 'lot' ? 'primary' : undefined" (click)="setGroupBy('lot')">Lot-wise</button>
+      <button mat-stroked-button [color]="groupBy() === 'warehouse' ? 'primary' : undefined" (click)="setGroupBy('warehouse')">Warehouse-wise</button>
+      <button mat-stroked-button [color]="groupBy() === 'godown' ? 'primary' : undefined" (click)="setGroupBy('godown')">Godown-wise</button>
+      <button mat-stroked-button [color]="groupBy() === 'stack' ? 'primary' : undefined" (click)="setGroupBy('stack')">Stack-wise</button>
+    </div>
+
+    <mat-card class="table-card" appearance="outlined">
+      @if (isLoading()) { <mat-progress-bar mode="indeterminate"></mat-progress-bar> }
+      @if (!isLoading() && summaryItems().length === 0) {
+        <div class="empty-state"><mat-icon>analytics</mat-icon><span>No stock records found for this view.</span></div>
+      } @else {
+        <div class="table-scroll">
+          <table mat-table [dataSource]="summaryItems()" class="full-table">
+            <ng-container matColumnDef="key"><th mat-header-cell *matHeaderCellDef>Code / Lot</th><td mat-cell *matCellDef="let r"><span class="code-pill">{{ r.groupKey }}</span></td></ng-container>
+            <ng-container matColumnDef="name"><th mat-header-cell *matHeaderCellDef>Name</th><td mat-cell *matCellDef="let r"><strong>{{ r.groupName }}</strong><div class="sub">{{ r.secondaryInfo || '' }}</div></td></ng-container>
+            <ng-container matColumnDef="location"><th mat-header-cell *matHeaderCellDef>Location</th><td mat-cell *matCellDef="let r">{{ r.locationInfo || '—' }}</td></ng-container>
+            <ng-container matColumnDef="bags"><th mat-header-cell *matHeaderCellDef>Bags</th><td mat-cell *matCellDef="let r">{{ r.totalBags }}</td></ng-container>
+            <ng-container matColumnDef="qtl"><th mat-header-cell *matHeaderCellDef>Stock (Qtl)</th><td mat-cell *matCellDef="let r"><strong>{{ r.quantityQuintals | number:'1.3-3' }}</strong></td></ng-container>
+            <ng-container matColumnDef="utilization"><th mat-header-cell *matHeaderCellDef>Capacity / Util%</th><td mat-cell *matCellDef="let r">{{ r.capacityQuintals !== null ? (r.utilizationPct | number:'1.2-2') + '%' : '—' }}</td></ng-container>
+            <ng-container matColumnDef="status"><th mat-header-cell *matHeaderCellDef>Status</th><td mat-cell *matCellDef="let r"><span class="status-badge active">{{ r.status }}</span></td></ng-container>
+            <tr mat-header-row *matHeaderRowDef="summaryColumns"></tr>
+            <tr mat-row *matRowDef="let row; columns: summaryColumns;"></tr>
+          </table>
+        </div>
+      }
+    </mat-card>
+  } @else {
+    <div class="toolbar-card">
+      <mat-form-field appearance="outline" class="filter-field" subscriptSizing="dynamic">
+        <mat-label>Trader</mat-label>
+        <mat-select [(ngModel)]="traderFilter" (selectionChange)="loadLedger()"><mat-option [value]="null">All</mat-option>@for (t of traders(); track t.id) { <mat-option [value]="t.id">{{ t.name }}</mat-option> }</mat-select>
+      </mat-form-field>
+      <mat-form-field appearance="outline" class="filter-field" subscriptSizing="dynamic">
+        <mat-label>Movement</mat-label>
+        <mat-select [(ngModel)]="movementFilter" (selectionChange)="loadLedger()"><mat-option value="">All</mat-option><mat-option value="IN">IN</mat-option><mat-option value="OUT">OUT</mat-option></mat-select>
+      </mat-form-field>
+      <mat-form-field appearance="outline" class="filter-field" subscriptSizing="dynamic">
+        <mat-label>Source</mat-label>
+        <mat-select [(ngModel)]="sourceFilter" (selectionChange)="loadLedger()"><mat-option value="">All</mat-option><mat-option value="INWARD">INWARD</mat-option><mat-option value="OUTWARD">OUTWARD</mat-option><mat-option value="REVERSAL">REVERSAL</mat-option></mat-select>
+      </mat-form-field>
+      <mat-form-field appearance="outline" class="filter-field" subscriptSizing="dynamic"><mat-label>From Date</mat-label><input matInput type="date" [(ngModel)]="fromDateFilter" /></mat-form-field>
+      <mat-form-field appearance="outline" class="filter-field" subscriptSizing="dynamic"><mat-label>To Date</mat-label><input matInput type="date" [(ngModel)]="toDateFilter" /></mat-form-field>
+      <button mat-flat-button color="primary" (click)="page = 1; loadLedger()">Filter</button>
+    </div>
+
+    <mat-card class="table-card" appearance="outlined">
+      @if (isLoading()) { <mat-progress-bar mode="indeterminate"></mat-progress-bar> }
+      @if (!isLoading() && ledgerItems().length === 0) {
+        <div class="empty-state"><mat-icon>menu_book</mat-icon><span>No stock ledger entries found.</span></div>
+      } @else {
+        <div class="table-scroll">
+          <table mat-table [dataSource]="ledgerItems()" class="full-table">
+            <ng-container matColumnDef="entryNo"><th mat-header-cell *matHeaderCellDef>Entry No</th><td mat-cell *matCellDef="let r"><span class="code-pill">{{ r.entryNo }}</span></td></ng-container>
+            <ng-container matColumnDef="date"><th mat-header-cell *matHeaderCellDef>Date</th><td mat-cell *matCellDef="let r">{{ r.movementDate | date:'short' }}</td></ng-container>
+            <ng-container matColumnDef="lot"><th mat-header-cell *matHeaderCellDef>Lot / Grain</th><td mat-cell *matCellDef="let r"><strong>{{ r.lotNo }}</strong><div class="sub">{{ r.traderName }} · {{ r.grainName }}</div></td></ng-container>
+            <ng-container matColumnDef="location"><th mat-header-cell *matHeaderCellDef>Location</th><td mat-cell *matCellDef="let r">{{ r.godownName }} / {{ r.stackCode }}</td></ng-container>
+            <ng-container matColumnDef="movement"><th mat-header-cell *matHeaderCellDef>Type</th><td mat-cell *matCellDef="let r"><span class="status-badge" [class.active]="r.movementType === 'IN'" [class.warn]="r.movementType === 'OUT'">{{ r.sourceType }} ({{ r.movementType }})</span></td></ng-container>
+            <ng-container matColumnDef="inOut"><th mat-header-cell *matHeaderCellDef>In / Out</th><td mat-cell *matCellDef="let r">{{ r.movementType === 'IN' ? ('+' + (r.weightIn | number:'1.3-3')) : ('-' + (r.weightOut | number:'1.3-3')) }} {{ r.unitCode }}</td></ng-container>
+            <ng-container matColumnDef="balance"><th mat-header-cell *matHeaderCellDef>Balance</th><td mat-cell *matCellDef="let r"><strong>{{ r.balanceWeight | number:'1.3-3' }}</strong><div class="sub">{{ r.balanceBags }} bags</div></td></ng-container>
+            <ng-container matColumnDef="remarks"><th mat-header-cell *matHeaderCellDef>Remarks</th><td mat-cell *matCellDef="let r"><span class="sub">{{ r.remarks || '—' }}</span></td></ng-container>
+            <tr mat-header-row *matHeaderRowDef="ledgerColumns"></tr>
+            <tr mat-row *matRowDef="let row; columns: ledgerColumns;"></tr>
+          </table>
+        </div>
+        <mat-paginator [length]="ledgerTotal()" [pageSize]="pageSize" [pageIndex]="page - 1" [pageSizeOptions]="[10, 15, 30]" (page)="onPage($event)"></mat-paginator>
+      }
+    </mat-card>
+  }
+</div>

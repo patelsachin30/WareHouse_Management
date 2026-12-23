@@ -51,6 +51,8 @@ builder.Services.AddScoped<IInwardManager, InwardManager>();
 builder.Services.AddScoped<IQualityTestManager, QualityTestManager>();
 builder.Services.AddScoped<ILotManager, LotManager>();
 builder.Services.AddScoped<IWarehouseReceiptManager, WarehouseReceiptManager>();
+builder.Services.AddScoped<IStockManager, StockManager>();
+builder.Services.AddScoped<IOutwardManager, OutwardManager>();
 
 // Register Controllers
 builder.Services.AddControllers();
