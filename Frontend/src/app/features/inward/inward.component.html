@@ -1,0 +1,310 @@
+<div class="master-page">
+  <header class="page-header">
+    <div>
+      <h1>Grain Inward &amp; Weighment</h1>
+      <p>Record vehicle entry, weighbridge weights (Net = Gross − Tare), and prepare entries for Lot Creation</p>
+    </div>
+    <button mat-flat-button color="primary" (click)="openCreate()">
+      <mat-icon>add</mat-icon> New Inward Entry
+    </button>
+  </header>
+
+  @if (errorMessage(); as err) { <div class="banner error"><mat-icon>error_outline</mat-icon><span>{{ err }}</span></div> }
+  @if (successMessage(); as msg) { <div class="banner success"><mat-icon>check_circle</mat-icon><span>{{ msg }}</span></div> }
+
+  @if (formMode() !== 'closed') {
+    <mat-card class="form-card" appearance="outlined">
+      <mat-card-header class="form-card-header">
+        <div>
+          <mat-card-title>
+            @if (formMode() === 'create') { New Grain Inward Entry }
+            @else if (formMode() === 'edit') { Edit Draft — {{ selectedInward()?.inwardNo }} }
+            @else { View Inward — {{ selectedInward()?.inwardNo }} }
+          </mat-card-title>
+          <mat-card-subtitle>Inward Number is auto-generated per organization and year on save</mat-card-subtitle>
+        </div>
+        <button mat-icon-button (click)="formMode.set('closed')"><mat-icon>close</mat-icon></button>
+      </mat-card-header>
+
+      <mat-card-content>
+        <form [formGroup]="form" class="inward-form">
+          <div class="section-title">1. Deposit, Grain &amp; Vehicle Details</div>
+          <div class="form-grid">
+            <mat-form-field appearance="outline">
+              <mat-label>Inward Date *</mat-label>
+              <input matInput type="date" formControlName="inwardDate" />
+            </mat-form-field>
+            <mat-form-field appearance="outline">
+              <mat-label>Gate-In Date &amp; Time</mat-label>
+              <input matInput type="datetime-local" formControlName="gateInTime" />
+            </mat-form-field>
+            <mat-form-field appearance="outline">
+              <mat-label>Trader *</mat-label>
+              <mat-select formControlName="traderId">
+                @for (t of traders(); track t.id) { <mat-option [value]="t.id">{{ t.name }} ({{ t.code }})</mat-option> }
+              </mat-select>
+            </mat-form-field>
+            <mat-form-field appearance="outline">
+              <mat-label>Warehouse *</mat-label>
+              <mat-select formControlName="warehouseId">
+                @for (w of warehouses(); track w.id) { <mat-option [value]="w.id">{{ w.name }} ({{ w.code }})</mat-option> }
+              </mat-select>
+            </mat-form-field>
+            <mat-form-field appearance="outline">
+              <mat-label>Grain Type *</mat-label>
+              <mat-select formControlName="grainId">
+                @for (g of grains(); track g.id) { <mat-option [value]="g.id">{{ g.name }} ({{ g.code }})</mat-option> }
+              </mat-select>
+            </mat-form-field>
+            <mat-form-field appearance="outline">
+              <mat-label>Weight Unit *</mat-label>
+              <mat-select formControlName="unitId">
+                @for (u of units(); track u.id) { <mat-option [value]="u.id">{{ u.name }} ({{ u.code }})</mat-option> }
+              </mat-select>
+            </mat-form-field>
+            <mat-form-field appearance="outline">
+              <mat-label>Vehicle Number *</mat-label>
+              <input matInput formControlName="vehicleNo" placeholder="MP09HG4521" />
+            </mat-form-field>
+            <mat-form-field appearance="outline">
+              <mat-label>Vehicle Type</mat-label>
+              <input matInput formControlName="vehicleType" placeholder="12-Wheeler Truck" />
+            </mat-form-field>
+            <mat-form-field appearance="outline">
+              <mat-label>Driver Name</mat-label>
+              <input matInput formControlName="driverName" />
+            </mat-form-field>
+            <mat-form-field appearance="outline">
+              <mat-label>Driver Mobile</mat-label>
+              <input matInput formControlName="driverMobile" />
+            </mat-form-field>
+            <mat-form-field appearance="outline">
+              <mat-label>Challan No</mat-label>
+              <input matInput formControlName="challanNo" />
+            </mat-form-field>
+            <mat-form-field appearance="outline">
+              <mat-label>Challan Date</mat-label>
+              <input matInput type="date" formControlName="challanDate" />
+            </mat-form-field>
+          </div>
+
+          <div class="section-title">2. Primary Weighment &amp; Net Weight Calculation</div>
+          <div class="form-grid">
+            <mat-form-field appearance="outline">
+              <mat-label>Gross Weight *</mat-label>
+              <input matInput type="number" step="0.001" min="0" formControlName="grossWeight" />
+            </mat-form-field>
+            <mat-form-field appearance="outline">
+              <mat-label>Tare Weight *</mat-label>
+              <input matInput type="number" step="0.001" min="0" formControlName="tareWeight" />
+            </mat-form-field>
+            <div class="net-weight-box" [class.invalid]="netWeightError()">
+              <span class="net-label">Auto Net Weight (Gross − Tare)</span>
+              <span class="net-value">{{ calculatedNetWeight() | number:'1.3-3' }}</span>
+              @if (netWeightError(); as nwErr) {
+                <span class="net-error">{{ nwErr }}</span>
+              }
+            </div>
+            <mat-form-field appearance="outline">
+              <mat-label>Bag Count *</mat-label>
+              <input matInput type="number" min="0" formControlName="bagCount" />
+            </mat-form-field>
+            <mat-form-field appearance="outline">
+              <mat-label>Declared Bags</mat-label>
+              <input matInput type="number" min="0" formControlName="declaredBags" />
+            </mat-form-field>
+            <mat-form-field appearance="outline">
+              <mat-label>Declared Weight</mat-label>
+              <input matInput type="number" step="0.001" min="0" formControlName="declaredWeight" />
+            </mat-form-field>
+          </div>
+
+          <div class="section-row">
+            <div class="section-title">3. Additional / Multiple Weighment Slips (Optional)</div>
+            @if (formMode() !== 'view') {
+              <button mat-stroked-button type="button" (click)="addWeighmentRow()">
+                <mat-icon>add</mat-icon> Add Weighment Slip
+              </button>
+            }
+          </div>
+
+          @if (weighmentsArray.length > 0) {
+            <div formArrayName="weighments" class="weighment-list">
+              @for (ctrl of weighmentsArray.controls; track $index) {
+                <div [formGroupName]="$index" class="weighment-row">
+                  <mat-form-field appearance="outline" subscriptSizing="dynamic">
+                    <mat-label>Stage</mat-label>
+                    <mat-select formControlName="weighmentStage">
+                      <mat-option value="GROSS">GROSS</mat-option>
+                      <mat-option value="TARE">TARE</mat-option>
+                      <mat-option value="NET_FINAL">NET_FINAL</mat-option>
+                      <mat-option value="REWEIGH">REWEIGH</mat-option>
+                    </mat-select>
+                  </mat-form-field>
+                  <mat-form-field appearance="outline" subscriptSizing="dynamic">
+                    <mat-label>Gross</mat-label>
+                    <input matInput type="number" step="0.001" min="0" formControlName="grossWeight" />
+                  </mat-form-field>
+                  <mat-form-field appearance="outline" subscriptSizing="dynamic">
+                    <mat-label>Tare</mat-label>
+                    <input matInput type="number" step="0.001" min="0" formControlName="tareWeight" />
+                  </mat-form-field>
+                  <mat-form-field appearance="outline" subscriptSizing="dynamic">
+                    <mat-label>Bags</mat-label>
+                    <input matInput type="number" min="0" formControlName="bagCount" />
+                  </mat-form-field>
+                  <mat-form-field appearance="outline" subscriptSizing="dynamic">
+                    <mat-label>Weighbridge / Ticket</mat-label>
+                    <input matInput formControlName="weighbridgeTicketNo" />
+                  </mat-form-field>
+                  <div class="slip-net">
+                    <span class="sub">Net</span>
+                    <strong>{{ rowNetWeight($index) | number:'1.3-3' }}</strong>
+                  </div>
+                  @if (formMode() !== 'view') {
+                    <button mat-icon-button type="button" color="warn" (click)="removeWeighmentRow($index)" title="Remove">
+                      <mat-icon>delete_outline</mat-icon>
+                    </button>
+                  }
+                </div>
+              }
+            </div>
+          }
+
+          <mat-form-field appearance="outline" class="remarks-field">
+            <mat-label>Remarks</mat-label>
+            <textarea matInput rows="2" formControlName="remarks"></textarea>
+          </mat-form-field>
+
+          <div class="form-actions">
+            <button mat-button type="button" (click)="formMode.set('closed')">Close</button>
+            @if (formMode() !== 'view') {
+              <button mat-stroked-button type="button" (click)="save(false)" [disabled]="isSaving()">
+                <mat-icon>save</mat-icon> Save Draft
+              </button>
+              <button mat-flat-button color="primary" type="button" (click)="save(true)" [disabled]="isSaving()">
+                <mat-icon>check_circle</mat-icon> {{ isSaving() ? 'Saving…' : 'Submit Inward' }}
+              </button>
+            }
+          </div>
+        </form>
+      </mat-card-content>
+    </mat-card>
+  }
+
+  <div class="toolbar-card">
+    <mat-form-field appearance="outline" class="filter-field" subscriptSizing="dynamic">
+      <mat-label>Trader</mat-label>
+      <mat-select [(ngModel)]="traderFilter" (selectionChange)="onSearch()">
+        <mat-option [value]="null">All Traders</mat-option>
+        @for (t of traders(); track t.id) { <mat-option [value]="t.id">{{ t.name }}</mat-option> }
+      </mat-select>
+    </mat-form-field>
+    <mat-form-field appearance="outline" class="search-field" subscriptSizing="dynamic">
+      <mat-icon matPrefix>local_shipping</mat-icon>
+      <input matInput [(ngModel)]="vehicleFilter" placeholder="Vehicle number…" (keyup.enter)="onSearch()" />
+    </mat-form-field>
+    <mat-form-field appearance="outline" class="date-field" subscriptSizing="dynamic">
+      <mat-label>From Date</mat-label>
+      <input matInput type="date" [(ngModel)]="fromDateFilter" />
+    </mat-form-field>
+    <mat-form-field appearance="outline" class="date-field" subscriptSizing="dynamic">
+      <mat-label>To Date</mat-label>
+      <input matInput type="date" [(ngModel)]="toDateFilter" />
+    </mat-form-field>
+    <mat-form-field appearance="outline" class="filter-field" subscriptSizing="dynamic">
+      <mat-label>Status</mat-label>
+      <mat-select [(ngModel)]="statusFilter" (selectionChange)="onSearch()">
+        <mat-option value="">All Status</mat-option>
+        <mat-option value="DRAFT">Draft</mat-option>
+        <mat-option value="WEIGHED">Submitted (Weighed)</mat-option>
+        <mat-option value="LOT_CREATED">Lot Created</mat-option>
+        <mat-option value="COMPLETED">Completed</mat-option>
+        <mat-option value="CANCELLED">Cancelled</mat-option>
+      </mat-select>
+    </mat-form-field>
+    <button mat-flat-button color="primary" (click)="onSearch()">Filter</button>
+    <button mat-button (click)="clearFilters()">Reset</button>
+  </div>
+
+  <mat-card class="table-card" appearance="outlined">
+    @if (isLoading()) { <mat-progress-bar mode="indeterminate"></mat-progress-bar> }
+    @if (!isLoading() && items().length === 0) {
+      <div class="empty-state"><mat-icon>scale</mat-icon><span>No inward entries found.</span></div>
+    } @else {
+      <div class="table-scroll">
+        <table mat-table [dataSource]="items()" class="full-table">
+          <ng-container matColumnDef="inwardNo">
+            <th mat-header-cell *matHeaderCellDef>Inward No / Date</th>
+            <td mat-cell *matCellDef="let r">
+              <span class="code-pill">{{ r.inwardNo }}</span>
+              <div class="sub">{{ r.inwardDate | date:'mediumDate' }}</div>
+            </td>
+          </ng-container>
+          <ng-container matColumnDef="traderGrain">
+            <th mat-header-cell *matHeaderCellDef>Trader / Grain</th>
+            <td mat-cell *matCellDef="let r">
+              <strong>{{ r.traderName }}</strong>
+              <div class="sub">{{ r.grainName }} · {{ r.warehouseName }}</div>
+            </td>
+          </ng-container>
+          <ng-container matColumnDef="vehicle">
+            <th mat-header-cell *matHeaderCellDef>Vehicle / Driver</th>
+            <td mat-cell *matCellDef="let r">
+              <div>{{ r.vehicleNo }}</div>
+              <div class="sub">{{ r.driverName || '—' }} {{ r.driverMobile ? '· ' + r.driverMobile : '' }}</div>
+            </td>
+          </ng-container>
+          <ng-container matColumnDef="weights">
+            <th mat-header-cell *matHeaderCellDef>Net Weight / Bags</th>
+            <td mat-cell *matCellDef="let r">
+              <strong>{{ r.actualNetWeight | number:'1.3-3' }} {{ r.unitCode }}</strong>
+              <div class="sub">{{ r.actualBags }} bags · {{ r.weighmentCount }} slip(s)</div>
+            </td>
+          </ng-container>
+          <ng-container matColumnDef="status">
+            <th mat-header-cell *matHeaderCellDef>Status</th>
+            <td mat-cell *matCellDef="let r">
+              <span
+                class="status-badge"
+                [class.active]="r.inwardStatus === 'WEIGHED' || r.inwardStatus === 'COMPLETED' || r.inwardStatus === 'LOT_CREATED'"
+                [class.warn]="r.inwardStatus === 'DRAFT'"
+                [class.inactive]="r.inwardStatus === 'CANCELLED'"
+              >
+                {{ r.inwardStatus }}
+              </span>
+            </td>
+          </ng-container>
+          <ng-container matColumnDef="lotReady">
+            <th mat-header-cell *matHeaderCellDef>Lot Creation</th>
+            <td mat-cell *matCellDef="let r">
+              @if (r.readyForLotCreation) {
+                <span class="status-badge active">Ready ({{ r.remainingWeightForLots | number:'1.3-3' }})</span>
+              } @else if (r.lotCount > 0) {
+                <span class="sub">{{ r.lotCount }} lot(s)</span>
+              } @else {
+                <span class="sub">—</span>
+              }
+            </td>
+          </ng-container>
+          <ng-container matColumnDef="actions">
+            <th mat-header-cell *matHeaderCellDef>Actions</th>
+            <td mat-cell *matCellDef="let r">
+              <button mat-icon-button (click)="openRecord(r, 'view')" title="View"><mat-icon>visibility</mat-icon></button>
+              @if (!r.isCancelled && r.inwardStatus === 'DRAFT') {
+                <button mat-icon-button (click)="openRecord(r, 'edit')" title="Edit Draft"><mat-icon>edit</mat-icon></button>
+                <button mat-icon-button color="primary" (click)="submitFromRow(r)" title="Submit for Lot Creation"><mat-icon>send</mat-icon></button>
+              }
+              @if (!r.isCancelled && r.lotCount === 0) {
+                <button mat-icon-button color="warn" (click)="cancelFromRow(r)" title="Cancel Inward"><mat-icon>cancel</mat-icon></button>
+              }
+            </td>
+          </ng-container>
+          <tr mat-header-row *matHeaderRowDef="displayedColumns"></tr>
+          <tr mat-row *matRowDef="let row; columns: displayedColumns;"></tr>
+        </table>
+      </div>
+      <mat-paginator [length]="totalCount()" [pageSize]="pageSize" [pageIndex]="page - 1" [pageSizeOptions]="[5, 10, 25]" (page)="onPage($event)"></mat-paginator>
+    }
+  </mat-card>
+</div>

@@ -53,12 +53,12 @@ export class MainLayoutComponent implements OnInit {
     { label: 'Godown Master', icon: 'domain', route: '/masters/godowns' },
     { label: 'Stack Master', icon: 'view_quilt', route: '/masters/stacks' },
     { label: 'Unit Master', icon: 'straighten', route: '/masters/units' },
+    { label: 'Inward & Weighment', icon: 'scale', route: '/inward' },
     { label: 'User Master', icon: 'group', route: '/users' },
     { label: 'Roles & Permissions', icon: 'admin_panel_settings', route: '/roles' }
   ];
 
   protected readonly upcomingNav: NavItem[] = [
-    { label: 'Inward & Weighment', icon: 'scale', route: '/inward', badge: 'Soon', disabled: true },
     { label: 'Lots & Receipts', icon: 'receipt_long', route: '/receipts', badge: 'Soon', disabled: true },
     { label: 'Outward Releases', icon: 'local_shipping', route: '/outward', badge: 'Soon', disabled: true },
     { label: 'Charges & Ledger', icon: 'payments', route: '/billing', badge: 'Soon', disabled: true }

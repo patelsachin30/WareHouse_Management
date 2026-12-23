@@ -47,6 +47,7 @@ builder.Services.AddScoped<IWarehouseManager, WarehouseManager>();
 builder.Services.AddScoped<IGodownManager, GodownManager>();
 builder.Services.AddScoped<IStackManager, StackManager>();
 builder.Services.AddScoped<ITraderManager, TraderManager>();
+builder.Services.AddScoped<IInwardManager, InwardManager>();
 
 // Register Controllers
 builder.Services.AddControllers();

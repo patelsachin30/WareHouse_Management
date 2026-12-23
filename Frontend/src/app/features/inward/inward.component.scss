@@ -1,0 +1,106 @@
+.inward-form {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  margin-top: 12px;
+}
+
+.section-title {
+  font-size: 13.5px;
+  font-weight: 700;
+  color: #166534;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  padding-top: 6px;
+}
+
+.section-row {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+}
+
+.net-weight-box {
+  background: #f0fdf4;
+  border: 1px solid #86efac;
+  border-radius: 10px;
+  padding: 10px 14px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  min-height: 56px;
+
+  .net-label {
+    font-size: 11px;
+    font-weight: 600;
+    color: #166534;
+    text-transform: uppercase;
+  }
+
+  .net-value {
+    font-size: 22px;
+    font-weight: 700;
+    color: #14532d;
+  }
+
+  &.invalid {
+    background: #fef2f2;
+    border-color: #fca5a5;
+
+    .net-label,
+    .net-value {
+      color: #991b1b;
+    }
+  }
+
+  .net-error {
+    font-size: 11.5px;
+    color: #b91c1c;
+    margin-top: 2px;
+  }
+}
+
+.weighment-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.weighment-row {
+  display: grid;
+  grid-template-columns: 140px repeat(3, minmax(90px, 1fr)) minmax(140px, 1.2fr) 90px 44px;
+  align-items: center;
+  gap: 10px;
+  background: #f8fafc;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid #e2e8f0;
+}
+
+.slip-net {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  font-size: 13px;
+
+  .sub {
+    font-size: 11px;
+    color: #64748b;
+  }
+}
+
+.remarks-field {
+  width: 100%;
+}
+
+.date-field {
+  width: 165px;
+}
+
+@media (max-width: 960px) {
+  .weighment-row {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
