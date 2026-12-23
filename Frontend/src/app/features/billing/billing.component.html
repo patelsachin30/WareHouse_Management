@@ -1,0 +1,230 @@
+<div class="master-page">
+  <header class="page-header">
+    <div>
+      <h1>Billing, Payments &amp; Trader Ledger</h1>
+      <p>Configurable storage/handling rate methods, partial &amp; full payments, QuestPDF receipts, and immutable ledger</p>
+    </div>
+    <div style="display:flex; flex-wrap:wrap; gap:8px;">
+      @if (activeTab() === 'charges') { <button mat-flat-button color="primary" (click)="switchTab('charges')">Charges</button> } @else { <button mat-stroked-button (click)="switchTab('charges')">Charges</button> }
+      @if (activeTab() === 'payments') { <button mat-flat-button color="primary" (click)="switchTab('payments')">Payments</button> } @else { <button mat-stroked-button (click)="switchTab('payments')">Payments</button> }
+      @if (activeTab() === 'ledger') { <button mat-flat-button color="primary" (click)="switchTab('ledger')">Trader Ledger</button> } @else { <button mat-stroked-button (click)="switchTab('ledger')">Trader Ledger</button> }
+      @if (activeTab() === 'rates') { <button mat-flat-button color="primary" (click)="switchTab('rates')">Rate Configs</button> } @else { <button mat-stroked-button (click)="switchTab('rates')">Rate Configs</button> }
+    </div>
+  </header>
+
+  @if (errorMessage(); as err) { <div class="banner error"><mat-icon>error_outline</mat-icon><span>{{ err }}</span></div> }
+  @if (successMessage(); as msg) { <div class="banner success"><mat-icon>check_circle</mat-icon><span>{{ msg }}</span></div> }
+
+  @if (activeTab() === 'charges') {
+    <div class="toolbar-card">
+      <mat-form-field appearance="outline" class="filter-field" subscriptSizing="dynamic">
+        <mat-label>Trader</mat-label>
+        <mat-select [(ngModel)]="traderFilter" (selectionChange)="page = 1; loadCharges()"><mat-option [value]="null">All Traders</mat-option>@for (t of traders(); track t.id) { <mat-option [value]="t.id">{{ t.name }}</mat-option> }</mat-select>
+      </mat-form-field>
+      <div style="flex:1"></div>
+      <button mat-flat-button color="primary" (click)="showChargeForm.set(!showChargeForm()); preview.set(null)"><mat-icon>add</mat-icon> Generate Charge Bill</button>
+    </div>
+
+    @if (showChargeForm()) {
+      <mat-card class="form-card" appearance="outlined">
+        <mat-card-header class="form-card-header"><mat-card-title>Generate Lot / Storage Charge Bill</mat-card-title><button mat-icon-button (click)="showChargeForm.set(false)"><mat-icon>close</mat-icon></button></mat-card-header>
+        <mat-card-content>
+          <form [formGroup]="chargeForm" (ngSubmit)="saveCharge()" class="form-grid">
+            <mat-form-field appearance="outline" class="col-span-2">
+              <mat-label>Lot *</mat-label>
+              <mat-select formControlName="lotId">@for (l of lots(); track l.lotId) { <mat-option [value]="l.lotId">{{ l.lotNo }} — {{ l.traderName }} ({{ l.grainName }}, {{ l.availableWeight | number:'1.3-3' }} {{ l.unitCode }})</mat-option> }</mat-select>
+            </mat-form-field>
+            <mat-form-field appearance="outline" class="col-span-2">
+              <mat-label>Configurable Rate Method *</mat-label>
+              <mat-select formControlName="rateConfigId">@for (c of rateConfigs(); track c.rateConfigId) { <mat-option [value]="c.rateConfigId">{{ c.configName }} — {{ c.rateMethod }} @ ₹{{ c.rateAmount | number:'1.2-2' }}</mat-option> }</mat-select>
+            </mat-form-field>
+            <mat-form-field appearance="outline"><mat-label>Billing From *</mat-label><input matInput type="date" formControlName="billingFrom" /></mat-form-field>
+            <mat-form-field appearance="outline"><mat-label>Billing To *</mat-label><input matInput type="date" formControlName="billingTo" /></mat-form-field>
+            <mat-form-field appearance="outline"><mat-label>Discount (₹)</mat-label><input matInput type="number" step="0.01" formControlName="discountAmount" /></mat-form-field>
+            <mat-form-field appearance="outline"><mat-label>Remarks</mat-label><input matInput formControlName="remarks" /></mat-form-field>
+
+            @if (preview(); as p) {
+              <div class="col-span-2" style="background:#f0fdf4; border:1px solid #86efac; border-radius:10px; padding:12px;">
+                <strong>Formula:</strong> {{ p.calculationFormula }}<br />
+                <span>Base: ₹{{ p.baseAmount | number:'1.2-2' }} | Tax: ₹{{ p.taxAmount | number:'1.2-2' }} | <strong>Total: ₹{{ p.totalAmount | number:'1.2-2' }}</strong></span>
+              </div>
+            }
+
+            <div class="form-actions">
+              <button mat-stroked-button type="button" (click)="previewBill()">Preview Calculation</button>
+              <button mat-flat-button color="primary" type="submit" [disabled]="isSaving()">{{ isSaving() ? 'Generating…' : 'Generate Bill' }}</button>
+            </div>
+          </form>
+        </mat-card-content>
+      </mat-card>
+    }
+
+    <mat-card class="table-card" appearance="outlined">
+      @if (isLoading()) { <mat-progress-bar mode="indeterminate"></mat-progress-bar> }
+      @if (!isLoading() && charges().length === 0) { <div class="empty-state"><mat-icon>receipt</mat-icon><span>No charge bills found.</span></div> }
+      @else {
+        <div class="table-scroll">
+          <table mat-table [dataSource]="charges()" class="full-table">
+            <ng-container matColumnDef="chargeNo"><th mat-header-cell *matHeaderCellDef>Bill No</th><td mat-cell *matCellDef="let r"><span class="code-pill">{{ r.chargeNo }}</span><div class="sub">{{ r.chargeType }}</div></td></ng-container>
+            <ng-container matColumnDef="traderLot"><th mat-header-cell *matHeaderCellDef>Trader / Lot</th><td mat-cell *matCellDef="let r"><strong>{{ r.traderName }}</strong><div class="sub">{{ r.lotNo }} · {{ r.grainName }}</div></td></ng-container>
+            <ng-container matColumnDef="period"><th mat-header-cell *matHeaderCellDef>Period</th><td mat-cell *matCellDef="let r">{{ r.billingFrom | date:'shortDate' }} – {{ r.billingTo | date:'shortDate' }}<div class="sub">{{ r.billingDays }} days</div></td></ng-container>
+            <ng-container matColumnDef="amount"><th mat-header-cell *matHeaderCellDef>Total</th><td mat-cell *matCellDef="let r"><strong>₹{{ r.totalAmount | number:'1.2-2' }}</strong><div class="sub">Paid: ₹{{ r.paidAmount | number:'1.2-2' }}</div></td></ng-container>
+            <ng-container matColumnDef="balance"><th mat-header-cell *matHeaderCellDef>Balance</th><td mat-cell *matCellDef="let r"><strong>₹{{ r.balanceAmount | number:'1.2-2' }}</strong></td></ng-container>
+            <ng-container matColumnDef="status"><th mat-header-cell *matHeaderCellDef>Status</th><td mat-cell *matCellDef="let r"><span class="status-badge" [class.active]="r.chargeStatus === 'PAID'" [class.warn]="r.chargeStatus === 'BILLED' || r.chargeStatus === 'PARTIAL_PAID'" [class.inactive]="r.isCancelled">{{ r.chargeStatus }}</span></td></ng-container>
+            <ng-container matColumnDef="actions">
+              <th mat-header-cell *matHeaderCellDef>Actions</th>
+              <td mat-cell *matCellDef="let r">
+                @if (!r.isCancelled && r.balanceAmount > 0) { <button mat-icon-button color="primary" (click)="openPayForCharge(r)" title="Record Payment"><mat-icon>payments</mat-icon></button> }
+                @if (authService.isAdmin() && !r.isCancelled && r.paidAmount === 0) { <button mat-icon-button color="warn" (click)="cancelCharge(r)" title="Cancel & Reverse"><mat-icon>cancel</mat-icon></button> }
+              </td>
+            </ng-container>
+            <tr mat-header-row *matHeaderRowDef="chargeColumns"></tr><tr mat-row *matRowDef="let row; columns: chargeColumns;"></tr>
+          </table>
+        </div>
+        <mat-paginator [length]="chargeTotal" [pageSize]="10" [pageIndex]="page - 1" (page)="onPage($event)"></mat-paginator>
+      }
+    </mat-card>
+  }
+
+  @if (activeTab() === 'payments') {
+    <div class="toolbar-card">
+      <mat-form-field appearance="outline" class="filter-field" subscriptSizing="dynamic">
+        <mat-label>Trader</mat-label>
+        <mat-select [(ngModel)]="traderFilter" (selectionChange)="page = 1; loadPayments()"><mat-option [value]="null">All Traders</mat-option>@for (t of traders(); track t.id) { <mat-option [value]="t.id">{{ t.name }}</mat-option> }</mat-select>
+      </mat-form-field>
+      <div style="flex:1"></div>
+      <button mat-flat-button color="primary" (click)="showPaymentForm.set(!showPaymentForm())"><mat-icon>add</mat-icon> Record Payment</button>
+    </div>
+
+    @if (showPaymentForm()) {
+      <mat-card class="form-card" appearance="outlined">
+        <mat-card-header class="form-card-header"><mat-card-title>Record Partial / Full Payment</mat-card-title><button mat-icon-button (click)="showPaymentForm.set(false)"><mat-icon>close</mat-icon></button></mat-card-header>
+        <mat-card-content>
+          <form [formGroup]="paymentForm" (ngSubmit)="savePayment()" class="form-grid">
+            <mat-form-field appearance="outline"><mat-label>Date *</mat-label><input matInput type="date" formControlName="paymentDate" /></mat-form-field>
+            <mat-form-field appearance="outline"><mat-label>Trader *</mat-label><mat-select formControlName="traderId">@for (t of traders(); track t.id) { <mat-option [value]="t.id">{{ t.name }}</mat-option> }</mat-select></mat-form-field>
+            <mat-form-field appearance="outline"><mat-label>Warehouse *</mat-label><mat-select formControlName="warehouseId">@for (w of warehouses(); track w.id) { <mat-option [value]="w.id">{{ w.name }}</mat-option> }</mat-select></mat-form-field>
+            <mat-form-field appearance="outline"><mat-label>Amount (₹) *</mat-label><input matInput type="number" step="0.01" formControlName="paymentAmount" /></mat-form-field>
+            <mat-form-field appearance="outline">
+              <mat-label>Mode *</mat-label>
+              <mat-select formControlName="paymentMode">
+                <mat-option value="CASH">CASH</mat-option><mat-option value="NEFT">NEFT</mat-option><mat-option value="RTGS">RTGS</mat-option>
+                <mat-option value="UPI">UPI</mat-option><mat-option value="CHEQUE">CHEQUE</mat-option><mat-option value="IMPS">IMPS</mat-option>
+              </mat-select>
+            </mat-form-field>
+            <mat-form-field appearance="outline"><mat-label>Reference / UTR</mat-label><input matInput formControlName="referenceNo" /></mat-form-field>
+            <mat-form-field appearance="outline"><mat-label>Bank Name</mat-label><input matInput formControlName="bankName" /></mat-form-field>
+            <mat-form-field appearance="outline"><mat-label>Remarks</mat-label><input matInput formControlName="remarks" /></mat-form-field>
+            <div class="form-actions">
+              <button mat-button type="button" (click)="showPaymentForm.set(false)">Cancel</button>
+              <button mat-flat-button color="primary" type="submit" [disabled]="isSaving()">{{ isSaving() ? 'Saving…' : 'Save Payment' }}</button>
+            </div>
+          </form>
+        </mat-card-content>
+      </mat-card>
+    }
+
+    <mat-card class="table-card" appearance="outlined">
+      @if (isLoading()) { <mat-progress-bar mode="indeterminate"></mat-progress-bar> }
+      @if (!isLoading() && payments().length === 0) { <div class="empty-state"><mat-icon>payments</mat-icon><span>No payments recorded.</span></div> }
+      @else {
+        <div class="table-scroll">
+          <table mat-table [dataSource]="payments()" class="full-table">
+            <ng-container matColumnDef="paymentNo"><th mat-header-cell *matHeaderCellDef>Payment No</th><td mat-cell *matCellDef="let r"><span class="code-pill">{{ r.paymentNo }}</span><div class="sub">{{ r.paymentDate | date:'mediumDate' }}</div></td></ng-container>
+            <ng-container matColumnDef="trader"><th mat-header-cell *matHeaderCellDef>Trader</th><td mat-cell *matCellDef="let r"><strong>{{ r.traderName }}</strong><div class="sub">{{ r.chargeNo || 'On-Account / Advance' }}</div></td></ng-container>
+            <ng-container matColumnDef="mode"><th mat-header-cell *matHeaderCellDef>Mode / Ref</th><td mat-cell *matCellDef="let r">{{ r.paymentMode }}<div class="sub">{{ r.referenceNo || '—' }}</div></td></ng-container>
+            <ng-container matColumnDef="amount"><th mat-header-cell *matHeaderCellDef>Amount</th><td mat-cell *matCellDef="let r"><strong>₹{{ r.paymentAmount | number:'1.2-2' }}</strong></td></ng-container>
+            <ng-container matColumnDef="status"><th mat-header-cell *matHeaderCellDef>Status</th><td mat-cell *matCellDef="let r"><span class="status-badge active">{{ r.paymentStatus }}</span></td></ng-container>
+            <ng-container matColumnDef="actions"><th mat-header-cell *matHeaderCellDef>Receipt</th><td mat-cell *matCellDef="let r"><button mat-icon-button (click)="downloadPaymentPdf(r)" title="Download Payment Receipt PDF"><mat-icon>picture_as_pdf</mat-icon></button></td></ng-container>
+            <tr mat-header-row *matHeaderRowDef="paymentColumns"></tr><tr mat-row *matRowDef="let row; columns: paymentColumns;"></tr>
+          </table>
+        </div>
+        <mat-paginator [length]="paymentTotal" [pageSize]="10" [pageIndex]="page - 1" (page)="onPage($event)"></mat-paginator>
+      }
+    </mat-card>
+  }
+
+  @if (activeTab() === 'ledger') {
+    <div style="display:grid; grid-template-columns:repeat(auto-fit,minmax(240px,1fr)); gap:12px;">
+      @for (o of outstanding(); track o.traderId) {
+        <mat-card appearance="outlined" style="padding:14px 16px; border-radius:12px; background:#fff;">
+          <div style="font-size:13px; color:#64748b;">{{ o.traderName }}</div>
+          <div style="font-size:20px; font-weight:700; color:#0f172a; margin:4px 0;">₹{{ o.outstandingBalance | number:'1.2-2' }}</div>
+          <div style="font-size:12px; color:#64748b;">{{ o.openInvoices }} open bill(s) · Paid ₹{{ o.totalPaid | number:'1.2-2' }}</div>
+        </mat-card>
+      }
+    </div>
+
+    <mat-card class="table-card" appearance="outlined">
+      @if (isLoading()) { <mat-progress-bar mode="indeterminate"></mat-progress-bar> }
+      @if (!isLoading() && ledger().length === 0) { <div class="empty-state"><mat-icon>account_balance</mat-icon><span>No trader ledger entries yet.</span></div> }
+      @else {
+        <div class="table-scroll">
+          <table mat-table [dataSource]="ledger()" class="full-table">
+            <ng-container matColumnDef="entryNo"><th mat-header-cell *matHeaderCellDef>Entry</th><td mat-cell *matCellDef="let r"><span class="code-pill">{{ r.entryNo }}</span></td></ng-container>
+            <ng-container matColumnDef="date"><th mat-header-cell *matHeaderCellDef>Date</th><td mat-cell *matCellDef="let r">{{ r.entryDate | date:'short' }}</td></ng-container>
+            <ng-container matColumnDef="trader"><th mat-header-cell *matHeaderCellDef>Trader</th><td mat-cell *matCellDef="let r"><strong>{{ r.traderName }}</strong></td></ng-container>
+            <ng-container matColumnDef="type"><th mat-header-cell *matHeaderCellDef>Type</th><td mat-cell *matCellDef="let r"><span class="status-badge" [class.warn]="r.entryType === 'DEBIT'" [class.active]="r.entryType === 'CREDIT'">{{ r.sourceType }}</span></td></ng-container>
+            <ng-container matColumnDef="debit"><th mat-header-cell *matHeaderCellDef>Debit (₹)</th><td mat-cell *matCellDef="let r">{{ r.debitAmount > 0 ? ('₹' + (r.debitAmount | number:'1.2-2')) : '—' }}</td></ng-container>
+            <ng-container matColumnDef="credit"><th mat-header-cell *matHeaderCellDef>Credit (₹)</th><td mat-cell *matCellDef="let r">{{ r.creditAmount > 0 ? ('₹' + (r.creditAmount | number:'1.2-2')) : '—' }}</td></ng-container>
+            <ng-container matColumnDef="balance"><th mat-header-cell *matHeaderCellDef>Balance (₹)</th><td mat-cell *matCellDef="let r"><strong>₹{{ r.runningBalance | number:'1.2-2' }}</strong></td></ng-container>
+            <ng-container matColumnDef="narration"><th mat-header-cell *matHeaderCellDef>Narration</th><td mat-cell *matCellDef="let r"><span class="sub">{{ r.narration }}</span></td></ng-container>
+            <tr mat-header-row *matHeaderRowDef="ledgerColumns"></tr><tr mat-row *matRowDef="let row; columns: ledgerColumns;"></tr>
+          </table>
+        </div>
+        <mat-paginator [length]="ledgerTotal" [pageSize]="15" [pageIndex]="page - 1" (page)="onPage($event)"></mat-paginator>
+      }
+    </mat-card>
+  }
+
+  @if (activeTab() === 'rates') {
+    @if (authService.isAdmin()) {
+      <div class="toolbar-card">
+        <span style="color:#64748b; font-size:13px;">Configure daily/monthly, per-quintal/per-bag, loading/unloading, or flat billing formulas.</span>
+        <div style="flex:1"></div>
+        <button mat-flat-button color="primary" (click)="showRateForm.set(!showRateForm())"><mat-icon>add</mat-icon> Add Rate Config</button>
+      </div>
+    }
+
+    @if (showRateForm()) {
+      <mat-card class="form-card" appearance="outlined">
+        <mat-card-content>
+          <form [formGroup]="rateForm" (ngSubmit)="saveRateConfig()" class="form-grid">
+            <mat-form-field appearance="outline"><mat-label>Code *</mat-label><input matInput formControlName="configCode" placeholder="STR-D-QTL" /></mat-form-field>
+            <mat-form-field appearance="outline"><mat-label>Name *</mat-label><input matInput formControlName="configName" /></mat-form-field>
+            <mat-form-field appearance="outline"><mat-label>Charge Type *</mat-label><mat-select formControlName="chargeType"><mat-option value="STORAGE">STORAGE</mat-option><mat-option value="HANDLING">HANDLING</mat-option><mat-option value="WEIGHMENT">WEIGHMENT</mat-option><mat-option value="FUMIGATION">FUMIGATION</mat-option><mat-option value="OTHER">OTHER</mat-option></mat-select></mat-form-field>
+            <mat-form-field appearance="outline">
+              <mat-label>Rate Method *</mat-label>
+              <mat-select formControlName="rateMethod">
+                <mat-option value="DAILY_PER_QUINTAL">DAILY_PER_QUINTAL</mat-option><mat-option value="DAILY_PER_BAG">DAILY_PER_BAG</mat-option>
+                <mat-option value="MONTHLY_PER_QUINTAL">MONTHLY_PER_QUINTAL</mat-option><mat-option value="MONTHLY_PER_BAG">MONTHLY_PER_BAG</mat-option>
+                <mat-option value="FIXED_PER_QUINTAL">FIXED_PER_QUINTAL</mat-option><mat-option value="FIXED_PER_BAG">FIXED_PER_BAG</mat-option>
+                <mat-option value="FLAT_AMOUNT">FLAT_AMOUNT</mat-option>
+              </mat-select>
+            </mat-form-field>
+            <mat-form-field appearance="outline"><mat-label>Rate Amount (₹) *</mat-label><input matInput type="number" step="0.01" formControlName="rateAmount" /></mat-form-field>
+            <mat-form-field appearance="outline"><mat-label>Min Bill Days</mat-label><input matInput type="number" formControlName="minBillDays" /></mat-form-field>
+            <mat-form-field appearance="outline"><mat-label>Days / Month Basis</mat-label><input matInput type="number" formControlName="daysInMonthBasis" /></mat-form-field>
+            <div class="checkbox-field"><mat-checkbox formControlName="prorateDaily">Prorate Daily for Monthly Rates</mat-checkbox></div>
+            <div class="form-actions"><button mat-button type="button" (click)="showRateForm.set(false)">Cancel</button><button mat-flat-button color="primary" type="submit">Save Config</button></div>
+          </form>
+        </mat-card-content>
+      </mat-card>
+    }
+
+    <mat-card class="table-card" appearance="outlined">
+      <div class="table-scroll">
+        <table mat-table [dataSource]="rateConfigs()" class="full-table">
+          <ng-container matColumnDef="code"><th mat-header-cell *matHeaderCellDef>Code</th><td mat-cell *matCellDef="let r"><span class="code-pill">{{ r.configCode }}</span></td></ng-container>
+          <ng-container matColumnDef="name"><th mat-header-cell *matHeaderCellDef>Name</th><td mat-cell *matCellDef="let r"><strong>{{ r.configName }}</strong></td></ng-container>
+          <ng-container matColumnDef="chargeType"><th mat-header-cell *matHeaderCellDef>Charge Type</th><td mat-cell *matCellDef="let r">{{ r.chargeType }}</td></ng-container>
+          <ng-container matColumnDef="method"><th mat-header-cell *matHeaderCellDef>Rate Method</th><td mat-cell *matCellDef="let r">{{ r.rateMethod }}</td></ng-container>
+          <ng-container matColumnDef="rate"><th mat-header-cell *matHeaderCellDef>Rate (₹)</th><td mat-cell *matCellDef="let r"><strong>₹{{ r.rateAmount | number:'1.2-2' }}</strong></td></ng-container>
+          <ng-container matColumnDef="basis"><th mat-header-cell *matHeaderCellDef>Rules</th><td mat-cell *matCellDef="let r">Min {{ r.minBillDays }}d · {{ r.prorateDaily ? 'Prorated' : 'Full Month' }} ({{ r.daysInMonthBasis }}d)</td></ng-container>
+          <ng-container matColumnDef="status"><th mat-header-cell *matHeaderCellDef>Status</th><td mat-cell *matCellDef="let r"><span class="status-badge active">{{ r.isActive ? 'Active' : 'Inactive' }}</span></td></ng-container>
+          <tr mat-header-row *matHeaderRowDef="rateColumns"></tr><tr mat-row *matRowDef="let row; columns: rateColumns;"></tr>
+        </table>
+      </div>
+    </mat-card>
+  }
+</div>

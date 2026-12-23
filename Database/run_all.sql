@@ -27,6 +27,9 @@
 \echo '==> Running 007_receipt_audit_history.sql'
 \ir Scripts/007_receipt_audit_history.sql
 
+\echo '==> Running 008_billing_rate_config.sql'
+\ir Scripts/008_billing_rate_config.sql
+
 \echo '==> GrainStock Pro database setup completed successfully!'
 SELECT table_name
 FROM information_schema.tables

@@ -59,13 +59,12 @@ export class MainLayoutComponent implements OnInit {
     { label: 'Warehouse Receipts', icon: 'receipt_long', route: '/receipts' },
     { label: 'Outward & Gate Pass', icon: 'local_shipping', route: '/outward' },
     { label: 'Stock & Ledger', icon: 'menu_book', route: '/stock' },
+    { label: 'Billing & Payments', icon: 'payments', route: '/billing' },
     { label: 'User Master', icon: 'group', route: '/users' },
     { label: 'Roles & Permissions', icon: 'admin_panel_settings', route: '/roles' }
   ];
 
-  protected readonly upcomingNav: NavItem[] = [
-    { label: 'Charges & Ledger', icon: 'payments', route: '/billing', badge: 'Soon', disabled: true }
-  ];
+  protected readonly upcomingNav: NavItem[] = [];
 
   ngOnInit(): void {
     this.breakpointObserver.observe([Breakpoints.Handset, Breakpoints.TabletPortrait]).subscribe((state) => {

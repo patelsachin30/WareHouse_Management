@@ -89,6 +89,11 @@ export const routes: Routes = [
           import('./features/outward/outward.component').then((m) => m.OutwardComponent)
       },
       {
+        path: 'billing',
+        loadComponent: () =>
+          import('./features/billing/billing.component').then((m) => m.BillingComponent)
+      },
+      {
         path: 'users',
         loadComponent: () =>
           import('./features/users/users.component').then((m) => m.UsersComponent)
