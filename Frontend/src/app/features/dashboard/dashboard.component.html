@@ -1,0 +1,119 @@
+<mat-toolbar class="top-bar">
+  <div class="brand">
+    <mat-icon class="brand-icon">warehouse</mat-icon>
+    <div class="brand-text">
+      <span class="brand-name">GrainStock Pro</span>
+      <span class="brand-subtitle">SaaS Grain Warehouse Management</span>
+    </div>
+  </div>
+  <span class="spacer"></span>
+  <span class="env-badge">Phase 1 · Foundation</span>
+  <button mat-stroked-button color="primary" (click)="checkSystemHealth()" [disabled]="isChecking()">
+    <mat-icon>refresh</mat-icon>
+    {{ isChecking() ? 'Checking...' : 'Check Status' }}
+  </button>
+</mat-toolbar>
+
+<main class="dashboard-container">
+  <section class="hero-card">
+    <div class="hero-content">
+      <h1>Environment &amp; Platform Overview</h1>
+      <p>
+        Multi-tenant warehouse platform designed with
+        <strong>Controller → Manager → DBHelper</strong> architecture on
+        <strong>ASP.NET Core Web API</strong>, <strong>Dapper</strong>, and <strong>PostgreSQL</strong>.
+      </p>
+      <div class="commodity-chips">
+        @for (item of commodities; track item) {
+          <mat-chip>{{ item }}</mat-chip>
+        }
+      </div>
+    </div>
+  </section>
+
+  <section class="status-grid">
+    <mat-card class="status-card" appearance="outlined">
+      <mat-card-header>
+        <mat-icon mat-card-avatar class="status-icon api">api</mat-icon>
+        <mat-card-title>Backend API</mat-card-title>
+        <mat-card-subtitle>ASP.NET Core Web API + Swagger</mat-card-subtitle>
+      </mat-card-header>
+      <mat-card-content>
+        @if (apiHealth(); as api) {
+          <div class="status-pill ok">
+            <mat-icon>check_circle</mat-icon>
+            {{ api.status }} ({{ api.environment }})
+          </div>
+          <dl class="meta-list">
+            <div><dt>Framework</dt><dd>{{ api.framework }}</dd></div>
+            <div><dt>Version</dt><dd>{{ api.version }}</dd></div>
+          </dl>
+        } @else if (apiError(); as error) {
+          <div class="status-pill error">
+            <mat-icon>error</mat-icon>
+            Offline
+          </div>
+          <p class="error-text">{{ error }}</p>
+        } @else {
+          <p class="muted-text">Checking API status…</p>
+        }
+      </mat-card-content>
+      <mat-card-actions align="end">
+        <a mat-button href="http://localhost:5050/swagger" target="_blank" rel="noopener">
+          <mat-icon>open_in_new</mat-icon>
+          Open Swagger
+        </a>
+      </mat-card-actions>
+    </mat-card>
+
+    <mat-card class="status-card" appearance="outlined">
+      <mat-card-header>
+        <mat-icon mat-card-avatar class="status-icon db">storage</mat-icon>
+        <mat-card-title>PostgreSQL Database</mat-card-title>
+        <mat-card-subtitle>Npgsql + Dapper (Transactional DBHelper)</mat-card-subtitle>
+      </mat-card-header>
+      <mat-card-content>
+        @if (dbHealth(); as db) {
+          <div class="status-pill ok">
+            <mat-icon>check_circle</mat-icon>
+            Connected
+          </div>
+          <dl class="meta-list">
+            <div><dt>Provider</dt><dd>{{ db.provider }}</dd></div>
+            <div><dt>Server</dt><dd>{{ db.serverVersion }}</dd></div>
+          </dl>
+        } @else if (dbError(); as error) {
+          <div class="status-pill warn">
+            <mat-icon>warning</mat-icon>
+            Not Connected
+          </div>
+          <p class="error-text">{{ error }}</p>
+        } @else {
+          <p class="muted-text">Checking database connectivity…</p>
+        }
+      </mat-card-content>
+    </mat-card>
+  </section>
+
+  <section class="modules-section">
+    <div class="section-header">
+      <h2>Implementation Roadmap</h2>
+      <span class="muted-text">Modules will be implemented incrementally</span>
+    </div>
+    <mat-divider></mat-divider>
+    <div class="modules-grid">
+      @for (module of plannedModules; track module.title) {
+        <mat-card class="module-card" appearance="outlined">
+          <mat-card-header>
+            <mat-icon mat-card-avatar class="module-icon">{{ module.icon }}</mat-icon>
+            <mat-card-title>{{ module.title }}</mat-card-title>
+            <mat-card-subtitle>{{ module.phase }}</mat-card-subtitle>
+          </mat-card-header>
+          <mat-card-content>
+            <p>{{ module.description }}</p>
+          </mat-card-content>
+        </mat-card>
+      }
+    </div>
+  </section>
+</main>

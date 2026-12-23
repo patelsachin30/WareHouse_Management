@@ -1,0 +1,145 @@
+using System.Reflection;
+using System.Text;
+using Dapper;
+using GrainStockPro.Api.Common;
+using GrainStockPro.Api.DBHelper;
+using GrainStockPro.Api.Managers;
+using GrainStockPro.Api.Managers.Interfaces;
+using GrainStockPro.Api.Middleware;
+using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.IdentityModel.Tokens;
+using Microsoft.OpenApi.Models;
+using QuestPDF.Infrastructure;
+
+var builder = WebApplication.CreateBuilder(args);
+
+// Configure QuestPDF license (Community license for initial setup; review licensing for commercial SaaS deployment)
+QuestPDF.Settings.License = LicenseType.Community;
+
+// Map PostgreSQL snake_case columns (e.g., organization_id) to C# PascalCase properties (OrganizationId)
+DefaultTypeMap.MatchNamesWithUnderscores = true;
+
+// Bind configuration sections
+builder.Services.Configure<DatabaseSettings>(builder.Configuration.GetSection(DatabaseSettings.SectionName));
+builder.Services.Configure<JwtSettings>(builder.Configuration.GetSection(JwtSettings.SectionName));
+
+// Register DBHelper layer
+builder.Services.AddSingleton<IDbConnectionFactory, NpgsqlConnectionFactory>();
+builder.Services.AddScoped<IDbHelper, DbHelper>();
+
+// Register Manager layer
+builder.Services.AddScoped<IHealthManager, HealthManager>();
+
+// Register Controllers
+builder.Services.AddControllers();
+
+// Configure JWT Bearer Authentication (ready for Auth module implementation)
+var jwtSettings = builder.Configuration.GetSection(JwtSettings.SectionName).Get<JwtSettings>() ?? new JwtSettings();
+builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
+    .AddJwtBearer(options =>
+    {
+        options.RequireHttpsMetadata = !builder.Environment.IsDevelopment();
+        options.SaveToken = true;
+        options.TokenValidationParameters = new TokenValidationParameters
+        {
+            ValidateIssuer = !string.IsNullOrWhiteSpace(jwtSettings.Issuer),
+            ValidIssuer = jwtSettings.Issuer,
+            ValidateAudience = !string.IsNullOrWhiteSpace(jwtSettings.Audience),
+            ValidAudience = jwtSettings.Audience,
+            ValidateLifetime = true,
+            ValidateIssuerSigningKey = !string.IsNullOrWhiteSpace(jwtSettings.SigningKey),
+            IssuerSigningKey = !string.IsNullOrWhiteSpace(jwtSettings.SigningKey)
+                ? new SymmetricSecurityKey(Encoding.UTF8.GetBytes(jwtSettings.SigningKey))
+                : null,
+            ClockSkew = TimeSpan.FromMinutes(1)
+        };
+    });
+
+builder.Services.AddAuthorization();
+
+// Configure CORS for Angular frontend
+var allowedOrigins = builder.Configuration.GetSection("Cors:AllowedOrigins").Get<string[]>()
+    ?? ["http://localhost:4200"];
+
+builder.Services.AddCors(options =>
+{
+    options.AddPolicy("GrainStockCorsPolicy", policy =>
+    {
+        policy.WithOrigins(allowedOrigins)
+            .AllowAnyHeader()
+            .AllowAnyMethod()
+            .AllowCredentials();
+    });
+});
+
+// Configure Swagger / OpenAPI with JWT Bearer definition
+builder.Services.AddEndpointsApiExplorer();
+builder.Services.AddSwaggerGen(options =>
+{
+    options.SwaggerDoc("v1", new OpenApiInfo
+    {
+        Title = "GrainStock Pro API",
+        Version = "v1",
+        Description = "SaaS-based Grain Warehouse Management System API (Controller → Manager → DBHelper with PostgreSQL & Dapper)."
+    });
+
+    var xmlFilename = $"{Assembly.GetExecutingAssembly().GetName().Name}.xml";
+    var xmlPath = Path.Combine(AppContext.BaseDirectory, xmlFilename);
+    if (File.Exists(xmlPath))
+    {
+        options.IncludeXmlComments(xmlPath);
+    }
+
+    var jwtSecurityScheme = new OpenApiSecurityScheme
+    {
+        Name = "Authorization",
+        Description = "Enter JWT Bearer token as: Bearer {your_token}",
+        In = ParameterLocation.Header,
+        Type = SecuritySchemeType.Http,
+        Scheme = "bearer",
+        BearerFormat = "JWT",
+        Reference = new OpenApiReference
+        {
+            Type = ReferenceType.SecurityScheme,
+            Id = JwtBearerDefaults.AuthenticationScheme
+        }
+    };
+
+    options.AddSecurityDefinition(jwtSecurityScheme.Reference.Id, jwtSecurityScheme);
+    options.AddSecurityRequirement(new OpenApiSecurityRequirement
+    {
+        { jwtSecurityScheme, Array.Empty<string>() }
+    });
+});
+
+var app = builder.Build();
+
+// Global exception handling
+app.UseMiddleware<GlobalExceptionMiddleware>();
+
+// Enable Swagger UI based on configuration
+var swaggerEnabled = app.Configuration.GetValue<bool>("Swagger:Enabled");
+if (app.Environment.IsDevelopment() || swaggerEnabled)
+{
+    app.UseSwagger();
+    app.UseSwaggerUI(options =>
+    {
+        options.SwaggerEndpoint("/swagger/v1/swagger.json", "GrainStock Pro API v1");
+        options.RoutePrefix = "swagger";
+        options.DocumentTitle = "GrainStock Pro API Docs";
+    });
+}
+
+if (!app.Environment.IsDevelopment())
+{
+    app.UseHttpsRedirection();
+}
+
+app.UseCors("GrainStockCorsPolicy");
+app.UseAuthentication();
+app.UseAuthorization();
+
+app.MapControllers();
+app.MapGet("/", () => Results.Redirect("/swagger")).ExcludeFromDescription();
+
+app.Run();

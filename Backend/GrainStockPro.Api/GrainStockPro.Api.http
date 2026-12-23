@@ -1,0 +1,9 @@
+@GrainStockPro_HostAddress = http://localhost:5050
+
+### Check API Health
+GET {{GrainStockPro_HostAddress}}/api/health
+Accept: application/json
+
+### Check PostgreSQL Database Connectivity
+GET {{GrainStockPro_HostAddress}}/api/health/db
+Accept: application/json
