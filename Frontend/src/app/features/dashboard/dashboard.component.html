@@ -1,119 +1,138 @@
-<mat-toolbar class="top-bar">
-  <div class="brand">
-    <mat-icon class="brand-icon">warehouse</mat-icon>
-    <div class="brand-text">
-      <span class="brand-name">GrainStock Pro</span>
-      <span class="brand-subtitle">SaaS Grain Warehouse Management</span>
-    </div>
-  </div>
-  <span class="spacer"></span>
-  <span class="env-badge">Phase 1 · Foundation</span>
-  <button mat-stroked-button color="primary" (click)="checkSystemHealth()" [disabled]="isChecking()">
-    <mat-icon>refresh</mat-icon>
-    {{ isChecking() ? 'Checking...' : 'Check Status' }}
-  </button>
-</mat-toolbar>
-
-<main class="dashboard-container">
-  <section class="hero-card">
-    <div class="hero-content">
-      <h1>Environment &amp; Platform Overview</h1>
+<div class="dashboard-page">
+  <header class="page-header">
+    <div>
+      <h1>Warehouse Dashboard</h1>
       <p>
-        Multi-tenant warehouse platform designed with
-        <strong>Controller → Manager → DBHelper</strong> architecture on
-        <strong>ASP.NET Core Web API</strong>, <strong>Dapper</strong>, and <strong>PostgreSQL</strong>.
+        Live operational snapshot for
+        <strong>{{ authService.currentUser()?.organizationName || 'your organization' }}</strong>
       </p>
-      <div class="commodity-chips">
-        @for (item of commodities; track item) {
-          <mat-chip>{{ item }}</mat-chip>
-        }
-      </div>
     </div>
-  </section>
+    <button mat-stroked-button color="primary" (click)="loadDashboard()" [disabled]="isLoading()">
+      <mat-icon>refresh</mat-icon>
+      Refresh
+    </button>
+  </header>
 
-  <section class="status-grid">
-    <mat-card class="status-card" appearance="outlined">
-      <mat-card-header>
-        <mat-icon mat-card-avatar class="status-icon api">api</mat-icon>
-        <mat-card-title>Backend API</mat-card-title>
-        <mat-card-subtitle>ASP.NET Core Web API + Swagger</mat-card-subtitle>
-      </mat-card-header>
-      <mat-card-content>
-        @if (apiHealth(); as api) {
-          <div class="status-pill ok">
-            <mat-icon>check_circle</mat-icon>
-            {{ api.status }} ({{ api.environment }})
-          </div>
-          <dl class="meta-list">
-            <div><dt>Framework</dt><dd>{{ api.framework }}</dd></div>
-            <div><dt>Version</dt><dd>{{ api.version }}</dd></div>
-          </dl>
-        } @else if (apiError(); as error) {
-          <div class="status-pill error">
-            <mat-icon>error</mat-icon>
-            Offline
-          </div>
-          <p class="error-text">{{ error }}</p>
-        } @else {
-          <p class="muted-text">Checking API status…</p>
-        }
-      </mat-card-content>
-      <mat-card-actions align="end">
-        <a mat-button href="http://localhost:5050/swagger" target="_blank" rel="noopener">
-          <mat-icon>open_in_new</mat-icon>
-          Open Swagger
-        </a>
-      </mat-card-actions>
-    </mat-card>
-
-    <mat-card class="status-card" appearance="outlined">
-      <mat-card-header>
-        <mat-icon mat-card-avatar class="status-icon db">storage</mat-icon>
-        <mat-card-title>PostgreSQL Database</mat-card-title>
-        <mat-card-subtitle>Npgsql + Dapper (Transactional DBHelper)</mat-card-subtitle>
-      </mat-card-header>
-      <mat-card-content>
-        @if (dbHealth(); as db) {
-          <div class="status-pill ok">
-            <mat-icon>check_circle</mat-icon>
-            Connected
-          </div>
-          <dl class="meta-list">
-            <div><dt>Provider</dt><dd>{{ db.provider }}</dd></div>
-            <div><dt>Server</dt><dd>{{ db.serverVersion }}</dd></div>
-          </dl>
-        } @else if (dbError(); as error) {
-          <div class="status-pill warn">
-            <mat-icon>warning</mat-icon>
-            Not Connected
-          </div>
-          <p class="error-text">{{ error }}</p>
-        } @else {
-          <p class="muted-text">Checking database connectivity…</p>
-        }
-      </mat-card-content>
-    </mat-card>
-  </section>
-
-  <section class="modules-section">
-    <div class="section-header">
-      <h2>Implementation Roadmap</h2>
-      <span class="muted-text">Modules will be implemented incrementally</span>
-    </div>
-    <mat-divider></mat-divider>
-    <div class="modules-grid">
-      @for (module of plannedModules; track module.title) {
-        <mat-card class="module-card" appearance="outlined">
-          <mat-card-header>
-            <mat-icon mat-card-avatar class="module-icon">{{ module.icon }}</mat-icon>
-            <mat-card-title>{{ module.title }}</mat-card-title>
-            <mat-card-subtitle>{{ module.phase }}</mat-card-subtitle>
-          </mat-card-header>
-          <mat-card-content>
-            <p>{{ module.description }}</p>
-          </mat-card-content>
-        </mat-card>
+  @if (isLoading()) {
+    <mat-progress-bar mode="indeterminate" class="top-loader"></mat-progress-bar>
+    <div class="kpi-grid">
+      @for (s of skeletonCards; track s) {
+        <div class="kpi-skeleton"></div>
       }
     </div>
-  </section>
-</main>
+  } @else if (errorMessage(); as error) {
+    <mat-card class="state-card error-state" appearance="outlined">
+      <mat-icon>cloud_off</mat-icon>
+      <h2>Unable to load dashboard data</h2>
+      <p>{{ error }}</p>
+      <button mat-flat-button color="primary" (click)="loadDashboard()">
+        <mat-icon>refresh</mat-icon>
+        Retry
+      </button>
+    </mat-card>
+  } @else if (overview(); as data) {
+    @if (isOrgCompletelyEmpty(data.summary)) {
+      <mat-card class="empty-banner" appearance="outlined">
+        <mat-icon>inventory</mat-icon>
+        <div>
+          <strong>No warehouse activity recorded yet</strong>
+          <p>All figures are live from PostgreSQL. Start adding warehouses, traders, and inward deposits to populate metrics.</p>
+        </div>
+      </mat-card>
+    }
+
+    <section class="kpi-grid" aria-label="Dashboard KPI widgets">
+      @for (card of buildKpiCards(data.summary); track card.label) {
+        <mat-card class="kpi-card" appearance="outlined">
+          <div class="kpi-top">
+            <span class="kpi-label">{{ card.label }}</span>
+            <span class="kpi-icon" [class]="card.tone">
+              <mat-icon>{{ card.icon }}</mat-icon>
+            </span>
+          </div>
+          <div class="kpi-value-row">
+            <span class="kpi-value">{{ card.value }}</span>
+            @if (card.unit) {
+              <span class="kpi-unit">{{ card.unit }}</span>
+            }
+          </div>
+        </mat-card>
+      }
+    </section>
+
+    <section class="charts-grid">
+      <mat-card class="chart-card" appearance="outlined">
+        <mat-card-header>
+          <mat-card-title>Stock by Commodity</mat-card-title>
+          <mat-card-subtitle>Available stock normalized in Quintals</mat-card-subtitle>
+        </mat-card-header>
+        <mat-card-content>
+          @if (hasAnyStockData(data.charts)) {
+            <div class="chart-canvas-wrap">
+              <canvas #commodityCanvas></canvas>
+            </div>
+          } @else {
+            <div class="empty-chart">
+              <mat-icon>pie_chart_outline</mat-icon>
+              <span>No active grain stock lots found.</span>
+            </div>
+          }
+        </mat-card-content>
+      </mat-card>
+
+      <mat-card class="chart-card wide" appearance="outlined">
+        <mat-card-header>
+          <mat-card-title>Monthly Inward vs Outward Flow</mat-card-title>
+          <mat-card-subtitle>Last 6 months grain movement (Quintals)</mat-card-subtitle>
+        </mat-card-header>
+        <mat-card-content>
+          @if (hasAnyFlowData(data.charts)) {
+            <div class="chart-canvas-wrap">
+              <canvas #flowCanvas></canvas>
+            </div>
+          } @else {
+            <div class="empty-chart">
+              <mat-icon>bar_chart</mat-icon>
+              <span>No inward or outward transactions recorded in the last 6 months.</span>
+            </div>
+          }
+        </mat-card-content>
+      </mat-card>
+
+      <mat-card class="chart-card full-width" appearance="outlined">
+        <mat-card-header>
+          <mat-card-title>Warehouse Capacity Utilization</mat-card-title>
+          <mat-card-subtitle>Occupied vs total godown capacity (Quintals)</mat-card-subtitle>
+        </mat-card-header>
+        <mat-card-content>
+          @if (hasAnyCapacityData(data.charts)) {
+            <div class="chart-canvas-wrap compact">
+              <canvas #capacityCanvas></canvas>
+            </div>
+            <div class="capacity-table">
+              @for (item of data.charts.warehouseCapacity; track item.warehouseName) {
+                <div class="capacity-row">
+                  <span class="wh-name">{{ item.warehouseName }}</span>
+                  <span class="wh-nums">
+                    {{ item.occupiedQuintals | number:'1.3-3' }} /
+                    {{ item.totalCapacityQuintals | number:'1.3-3' }} Qtl
+                  </span>
+                  <span class="wh-pct">{{ item.utilizationPct | number:'1.2-2' }}%</span>
+                </div>
+              }
+            </div>
+          } @else {
+            <div class="empty-chart">
+              <mat-icon>warehouse</mat-icon>
+              <span>No active warehouses configured for this organization.</span>
+            </div>
+          }
+        </mat-card-content>
+      </mat-card>
+    </section>
+
+    <footer class="data-footnote">
+      Last updated from PostgreSQL: {{ data.summary.generatedAtUtc | date:'medium' }}
+    </footer>
+  }
+</div>

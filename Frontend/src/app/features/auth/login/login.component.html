@@ -1,0 +1,127 @@
+<div class="auth-page">
+  <section class="auth-hero">
+    <div class="brand-lockup">
+      <div class="brand-icon-wrap">
+        <mat-icon>warehouse</mat-icon>
+      </div>
+      <div>
+        <h1>GrainStock Pro</h1>
+        <p>SaaS Grain Warehouse Management</p>
+      </div>
+    </div>
+
+    <div class="hero-copy">
+      <h2>Precision control for modern agricultural warehousing.</h2>
+      <p>
+        Manage deposits, weighments, quality grading, lot allocations, warehouse receipts, and
+        partial/full releases with complete multi-tenant data isolation.
+      </p>
+    </div>
+
+    <ul class="feature-list">
+      <li><mat-icon>verified_user</mat-icon> Organization-isolated multi-tenant security</li>
+      <li><mat-icon>scale</mat-icon> Exact NUMERIC(18,3) weights &amp; NUMERIC(18,2) billing</li>
+      <li><mat-icon>analytics</mat-icon> Real-time PostgreSQL stock &amp; capacity analytics</li>
+    </ul>
+  </section>
+
+  <section class="auth-form-panel">
+    <mat-card class="auth-card" appearance="outlined">
+      <mat-card-header>
+        <mat-card-title>Sign in to your account</mat-card-title>
+        <mat-card-subtitle>Enter your organization code and operator credentials</mat-card-subtitle>
+      </mat-card-header>
+
+      <mat-card-content>
+        @if (infoBanner(); as info) {
+          <div class="alert info">
+            <mat-icon>info</mat-icon>
+            <span>{{ info }}</span>
+          </div>
+        }
+
+        @if (errorMessage(); as err) {
+          <div class="alert error" role="alert">
+            <mat-icon>error_outline</mat-icon>
+            <span>{{ err }}</span>
+          </div>
+        }
+
+        <form [formGroup]="form" (ngSubmit)="onSubmit()" class="auth-form" novalidate>
+          <mat-form-field appearance="outline">
+            <mat-label>Organization Code</mat-label>
+            <input
+              matInput
+              formControlName="organizationCode"
+              placeholder="e.g. MALWA-AGRO"
+              autocomplete="organization"
+            />
+            <mat-icon matPrefix>domain</mat-icon>
+            @if (form.controls.organizationCode.touched && form.controls.organizationCode.invalid) {
+              <mat-error>Organization code is required.</mat-error>
+            }
+          </mat-form-field>
+
+          <mat-form-field appearance="outline">
+            <mat-label>Email or Username</mat-label>
+            <input
+              matInput
+              formControlName="emailOrUsername"
+              placeholder="name@company.com"
+              autocomplete="username"
+            />
+            <mat-icon matPrefix>person_outline</mat-icon>
+            @if (form.controls.emailOrUsername.touched && form.controls.emailOrUsername.invalid) {
+              <mat-error>Email or username is required.</mat-error>
+            }
+          </mat-form-field>
+
+          <mat-form-field appearance="outline">
+            <mat-label>Password</mat-label>
+            <input
+              matInput
+              [type]="hidePassword() ? 'password' : 'text'"
+              formControlName="password"
+              autocomplete="current-password"
+            />
+            <mat-icon matPrefix>lock_outline</mat-icon>
+            <button
+              mat-icon-button
+              matSuffix
+              type="button"
+              (click)="hidePassword.set(!hidePassword())"
+              [attr.aria-label]="hidePassword() ? 'Show password' : 'Hide password'"
+            >
+              <mat-icon>{{ hidePassword() ? 'visibility_off' : 'visibility' }}</mat-icon>
+            </button>
+            @if (form.controls.password.touched && form.controls.password.hasError('required')) {
+              <mat-error>Password is required.</mat-error>
+            }
+            @if (form.controls.password.touched && form.controls.password.hasError('minlength')) {
+              <mat-error>Password must be at least 6 characters.</mat-error>
+            }
+          </mat-form-field>
+
+          <div class="form-links">
+            <a routerLink="/forgot-password">Forgot password?</a>
+          </div>
+
+          <button
+            mat-flat-button
+            color="primary"
+            type="submit"
+            class="submit-btn"
+            [disabled]="isSubmitting()"
+          >
+            @if (isSubmitting()) {
+              <mat-spinner diameter="20"></mat-spinner>
+              <span>Signing in…</span>
+            } @else {
+              <span>Sign In</span>
+            }
+          </button>
+        </form>
+      </mat-card-content>
+    </mat-card>
+  </section>
+</div>

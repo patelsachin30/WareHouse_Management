@@ -23,12 +23,22 @@ DefaultTypeMap.MatchNamesWithUnderscores = true;
 builder.Services.Configure<DatabaseSettings>(builder.Configuration.GetSection(DatabaseSettings.SectionName));
 builder.Services.Configure<JwtSettings>(builder.Configuration.GetSection(JwtSettings.SectionName));
 
+// Register HttpContextAccessor & Security / Tenant services
+builder.Services.AddHttpContextAccessor();
+builder.Services.AddScoped<ICurrentTenantService, CurrentTenantService>();
+builder.Services.AddSingleton<IPasswordHasher, BcryptPasswordHasher>();
+builder.Services.AddSingleton<IJwtTokenGenerator, JwtTokenGenerator>();
+
 // Register DBHelper layer
 builder.Services.AddSingleton<IDbConnectionFactory, NpgsqlConnectionFactory>();
 builder.Services.AddScoped<IDbHelper, DbHelper>();
 
 // Register Manager layer
 builder.Services.AddScoped<IHealthManager, HealthManager>();
+builder.Services.AddScoped<IAuthManager, AuthManager>();
+builder.Services.AddScoped<IUserManager, UserManager>();
+builder.Services.AddScoped<IRoleManager, RoleManager>();
+builder.Services.AddScoped<IDashboardManager, DashboardManager>();
 
 // Register Controllers
 builder.Services.AddControllers();

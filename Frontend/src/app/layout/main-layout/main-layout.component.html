@@ -1,0 +1,105 @@
+<mat-sidenav-container class="layout-container">
+  <mat-sidenav
+    class="sidebar"
+    [mode]="isMobile() ? 'over' : 'side'"
+    [opened]="sidenavOpen()"
+    (closedStart)="sidenavOpen.set(false)"
+  >
+    <div class="sidebar-brand">
+      <div class="brand-logo">
+        <mat-icon>warehouse</mat-icon>
+      </div>
+      <div class="brand-info">
+        <span class="name">GrainStock Pro</span>
+        <span class="org">{{ authService.currentUser()?.organizationName || 'Warehouse SaaS' }}</span>
+      </div>
+    </div>
+
+    <div class="nav-section-label">Core Modules</div>
+    <mat-nav-list class="nav-list">
+      @for (item of primaryNav; track item.route) {
+        <a
+          mat-list-item
+          [routerLink]="item.route"
+          routerLinkActive="active-link"
+          (click)="closeOnMobile()"
+        >
+          <mat-icon matListItemIcon>{{ item.icon }}</mat-icon>
+          <span matListItemTitle>{{ item.label }}</span>
+        </a>
+      }
+    </mat-nav-list>
+
+    <mat-divider class="nav-divider"></mat-divider>
+    <div class="nav-section-label">Operations</div>
+    <mat-nav-list class="nav-list">
+      @for (item of upcomingNav; track item.label) {
+        <div mat-list-item class="disabled-item">
+          <mat-icon matListItemIcon>{{ item.icon }}</mat-icon>
+          <span matListItemTitle>{{ item.label }}</span>
+          @if (item.badge) {
+            <span matListItemMeta class="soon-badge">{{ item.badge }}</span>
+          }
+        </div>
+      }
+    </mat-nav-list>
+
+    <div class="sidebar-footer">
+      <button mat-button class="logout-side-btn" (click)="logout()">
+        <mat-icon>logout</mat-icon>
+        <span>Sign Out</span>
+      </button>
+    </div>
+  </mat-sidenav>
+
+  <mat-sidenav-content class="main-content">
+    <mat-toolbar class="top-header">
+      <button mat-icon-button (click)="toggleSidenav()" aria-label="Toggle navigation menu">
+        <mat-icon>menu</mat-icon>
+      </button>
+
+      <div class="header-context">
+        <span class="org-chip">
+          <mat-icon>domain</mat-icon>
+          {{ authService.currentUser()?.organizationCode || 'TENANT' }}
+        </span>
+      </div>
+
+      <span class="spacer"></span>
+
+      <button mat-button [matMenuTriggerFor]="profileMenu" class="profile-trigger">
+        <span class="avatar">{{ userInitials() }}</span>
+        <span class="profile-meta">
+          <span class="full-name">{{ authService.currentUser()?.fullName || 'User' }}</span>
+          <span class="role-name">{{ authService.currentUser()?.roleName || '' }}</span>
+        </span>
+        <mat-icon>arrow_drop_down</mat-icon>
+      </button>
+
+      <mat-menu #profileMenu="matMenu" xPosition="before">
+        <div class="menu-user-header">
+          <strong>{{ authService.currentUser()?.fullName }}</strong>
+          <span>{{ authService.currentUser()?.email }}</span>
+        </div>
+        <mat-divider></mat-divider>
+        <button mat-menu-item routerLink="/users">
+          <mat-icon>group</mat-icon>
+          <span>User Management</span>
+        </button>
+        <button mat-menu-item routerLink="/roles">
+          <mat-icon>admin_panel_settings</mat-icon>
+          <span>Roles &amp; Permissions</span>
+        </button>
+        <mat-divider></mat-divider>
+        <button mat-menu-item (click)="logout()">
+          <mat-icon color="warn">logout</mat-icon>
+          <span>Logout</span>
+        </button>
+      </mat-menu>
+    </mat-toolbar>
+
+    <div class="page-outlet">
+      <router-outlet />
+    </div>
+  </mat-sidenav-content>
+</mat-sidenav-container>

@@ -1,0 +1,130 @@
+<div class="module-page">
+  <header class="page-header">
+    <div>
+      <h1>Roles &amp; Permissions</h1>
+      <p>Configure RBAC module access per organization role</p>
+    </div>
+    @if (authService.isAdmin()) {
+      <button mat-flat-button color="primary" (click)="showNewRole = !showNewRole">
+        <mat-icon>add</mat-icon>
+        New Role
+      </button>
+    }
+  </header>
+
+  @if (errorMessage(); as err) {
+    <div class="banner error"><mat-icon>error_outline</mat-icon><span>{{ err }}</span></div>
+  }
+  @if (successMessage(); as msg) {
+    <div class="banner success"><mat-icon>check_circle</mat-icon><span>{{ msg }}</span></div>
+  }
+
+  @if (showNewRole) {
+    <mat-card class="new-role-card" appearance="outlined">
+      <div class="new-role-row">
+        <mat-form-field appearance="outline" subscriptSizing="dynamic">
+          <mat-label>Role Code</mat-label>
+          <input matInput [(ngModel)]="newRoleCode" placeholder="e.g. AUDITOR" />
+        </mat-form-field>
+        <mat-form-field appearance="outline" subscriptSizing="dynamic">
+          <mat-label>Role Name</mat-label>
+          <input matInput [(ngModel)]="newRoleName" placeholder="e.g. Internal Auditor" />
+        </mat-form-field>
+        <button mat-flat-button color="primary" (click)="createRole()">Create</button>
+      </div>
+    </mat-card>
+  }
+
+  @if (isLoading()) {
+    <mat-progress-bar mode="indeterminate"></mat-progress-bar>
+  }
+
+  <div class="roles-layout">
+    <mat-card class="roles-list-card" appearance="outlined">
+      <mat-card-header>
+        <mat-card-title>Roles</mat-card-title>
+      </mat-card-header>
+      <mat-card-content>
+        @if (!isLoading() && roles().length === 0) {
+          <p class="empty-text">No roles configured.</p>
+        } @else {
+          <div class="role-items">
+            @for (role of roles(); track role.roleId) {
+              <button
+                type="button"
+                class="role-item"
+                [class.selected]="selectedRole()?.roleId === role.roleId"
+                (click)="selectRole(role)"
+              >
+                <div>
+                  <strong>{{ role.roleName }}</strong>
+                  <span class="code">{{ role.roleCode }}</span>
+                </div>
+                <span class="count">{{ role.userCount }}</span>
+              </button>
+            }
+          </div>
+        }
+      </mat-card-content>
+    </mat-card>
+
+    <mat-card class="matrix-card" appearance="outlined">
+      <mat-card-header class="matrix-header">
+        <div>
+          <mat-card-title>
+            Permission Matrix
+            @if (selectedRole(); as role) {
+              — {{ role.roleName }}
+            }
+          </mat-card-title>
+          <mat-card-subtitle>Changes are saved atomically inside a PostgreSQL transaction</mat-card-subtitle>
+        </div>
+        @if (authService.isAdmin() && selectedRole()) {
+          <button mat-flat-button color="primary" (click)="savePermissions()" [disabled]="isSaving()">
+            <mat-icon>save</mat-icon>
+            {{ isSaving() ? 'Saving…' : 'Save Permissions' }}
+          </button>
+        }
+      </mat-card-header>
+      <mat-card-content>
+        @if (!selectedRole()) {
+          <p class="empty-text">Select a role to view or edit permissions.</p>
+        } @else {
+          <div class="matrix-scroll">
+            <table class="matrix-table">
+              <thead>
+                <tr>
+                  <th>Module</th>
+                  <th>View</th>
+                  <th>Create</th>
+                  <th>Edit</th>
+                  <th>Delete</th>
+                  <th>Approve</th>
+                  <th>Cancel</th>
+                  <th>Export</th>
+                </tr>
+              </thead>
+              <tbody>
+                @for (perm of permissions(); track perm.moduleCode) {
+                  <tr>
+                    <td>
+                      <strong>{{ perm.moduleName }}</strong>
+                      <div class="sub">{{ perm.moduleCode }}</div>
+                    </td>
+                    <td><mat-checkbox [(ngModel)]="perm.canView" [disabled]="!authService.isAdmin()"></mat-checkbox></td>
+                    <td><mat-checkbox [(ngModel)]="perm.canCreate" [disabled]="!authService.isAdmin()"></mat-checkbox></td>
+                    <td><mat-checkbox [(ngModel)]="perm.canEdit" [disabled]="!authService.isAdmin()"></mat-checkbox></td>
+                    <td><mat-checkbox [(ngModel)]="perm.canDelete" [disabled]="!authService.isAdmin()"></mat-checkbox></td>
+                    <td><mat-checkbox [(ngModel)]="perm.canApprove" [disabled]="!authService.isAdmin()"></mat-checkbox></td>
+                    <td><mat-checkbox [(ngModel)]="perm.canCancel" [disabled]="!authService.isAdmin()"></mat-checkbox></td>
+                    <td><mat-checkbox [(ngModel)]="perm.canExport" [disabled]="!authService.isAdmin()"></mat-checkbox></td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
+        }
+      </mat-card-content>
+    </mat-card>
+  </div>
+</div>

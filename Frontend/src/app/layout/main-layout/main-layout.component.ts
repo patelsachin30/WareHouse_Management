@@ -1,0 +1,92 @@
+import { BreakpointObserver, Breakpoints } from '@angular/cdk/layout';
+import { CommonModule } from '@angular/common';
+import { Component, OnInit, inject, signal } from '@angular/core';
+import { MatButtonModule } from '@angular/material/button';
+import { MatDividerModule } from '@angular/material/divider';
+import { MatIconModule } from '@angular/material/icon';
+import { MatListModule } from '@angular/material/list';
+import { MatMenuModule } from '@angular/material/menu';
+import { MatSidenavModule } from '@angular/material/sidenav';
+import { MatToolbarModule } from '@angular/material/toolbar';
+import { RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
+import { AuthService } from '../../core/services/auth.service';
+
+interface NavItem {
+  label: string;
+  icon: string;
+  route: string;
+  badge?: string;
+  disabled?: boolean;
+}
+
+@Component({
+  selector: 'app-main-layout',
+  standalone: true,
+  imports: [
+    CommonModule,
+    RouterOutlet,
+    RouterLink,
+    RouterLinkActive,
+    MatSidenavModule,
+    MatToolbarModule,
+    MatListModule,
+    MatIconModule,
+    MatButtonModule,
+    MatMenuModule,
+    MatDividerModule
+  ],
+  templateUrl: './main-layout.component.html',
+  styleUrl: './main-layout.component.scss'
+})
+export class MainLayoutComponent implements OnInit {
+  private readonly breakpointObserver = inject(BreakpointObserver);
+  protected readonly authService = inject(AuthService);
+
+  protected readonly isMobile = signal(false);
+  protected readonly sidenavOpen = signal(true);
+
+  protected readonly primaryNav: NavItem[] = [
+    { label: 'Dashboard', icon: 'dashboard', route: '/dashboard' },
+    { label: 'Users', icon: 'group', route: '/users' },
+    { label: 'Roles & Permissions', icon: 'admin_panel_settings', route: '/roles' }
+  ];
+
+  protected readonly upcomingNav: NavItem[] = [
+    { label: 'Traders & Grains', icon: 'inventory_2', route: '/masters', badge: 'Soon', disabled: true },
+    { label: 'Inward & Weighment', icon: 'scale', route: '/inward', badge: 'Soon', disabled: true },
+    { label: 'Lots & Receipts', icon: 'receipt_long', route: '/receipts', badge: 'Soon', disabled: true },
+    { label: 'Outward Releases', icon: 'local_shipping', route: '/outward', badge: 'Soon', disabled: true },
+    { label: 'Charges & Ledger', icon: 'payments', route: '/billing', badge: 'Soon', disabled: true }
+  ];
+
+  ngOnInit(): void {
+    this.breakpointObserver.observe([Breakpoints.Handset, Breakpoints.TabletPortrait]).subscribe((state) => {
+      const mobile = state.matches;
+      this.isMobile.set(mobile);
+      this.sidenavOpen.set(!mobile);
+    });
+  }
+
+  protected toggleSidenav(): void {
+    this.sidenavOpen.update((v) => !v);
+  }
+
+  protected closeOnMobile(): void {
+    if (this.isMobile()) {
+      this.sidenavOpen.set(false);
+    }
+  }
+
+  protected logout(): void {
+    this.authService.logout(true);
+  }
+
+  protected userInitials(): string {
+    const name = this.authService.currentUser()?.fullName?.trim();
+    if (!name) {
+      return 'U';
+    }
+    const parts = name.split(/\s+/);
+    return (parts[0][0] + (parts.length > 1 ? parts[parts.length - 1][0] : '')).toUpperCase();
+  }
+}
