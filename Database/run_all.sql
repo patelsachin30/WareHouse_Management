@@ -24,6 +24,9 @@
 \echo '==> Running 006_quality_inspector_name.sql'
 \ir Scripts/006_quality_inspector_name.sql
 
+\echo '==> Running 007_receipt_audit_history.sql'
+\ir Scripts/007_receipt_audit_history.sql
+
 \echo '==> GrainStock Pro database setup completed successfully!'
 SELECT table_name
 FROM information_schema.tables

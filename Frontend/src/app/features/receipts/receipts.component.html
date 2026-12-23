@@ -1,0 +1,213 @@
+<div class="master-page">
+  <header class="page-header">
+    <div>
+      <h1>Warehouse Receipts</h1>
+      <p>Generate printable A4 QuestPDF receipts (WR-YYYY-000001), reprint, and manage cancellation approvals</p>
+    </div>
+    <button mat-flat-button color="primary" (click)="openCreate()">
+      <mat-icon>receipt_long</mat-icon> Generate Receipt
+    </button>
+  </header>
+
+  @if (errorMessage(); as err) { <div class="banner error"><mat-icon>error_outline</mat-icon><span>{{ err }}</span></div> }
+  @if (successMessage(); as msg) { <div class="banner success"><mat-icon>check_circle</mat-icon><span>{{ msg }}</span></div> }
+
+  @if (panelMode() === 'create') {
+    <mat-card class="form-card" appearance="outlined">
+      <mat-card-header class="form-card-header">
+        <div>
+          <mat-card-title>Generate New Warehouse Receipt</mat-card-title>
+          <mat-card-subtitle>Select Trader &amp; Warehouse, then choose one or more un-receipted lots</mat-card-subtitle>
+        </div>
+        <button mat-icon-button (click)="panelMode.set('closed')"><mat-icon>close</mat-icon></button>
+      </mat-card-header>
+      <mat-card-content>
+        <form [formGroup]="createForm" (ngSubmit)="issueReceipt()" class="form-grid">
+          <mat-form-field appearance="outline">
+            <mat-label>Trader *</mat-label>
+            <mat-select formControlName="traderId" (selectionChange)="loadEligibleLots()">
+              @for (t of traders(); track t.id) { <mat-option [value]="t.id">{{ t.name }} ({{ t.code }})</mat-option> }
+            </mat-select>
+          </mat-form-field>
+          <mat-form-field appearance="outline">
+            <mat-label>Warehouse *</mat-label>
+            <mat-select formControlName="warehouseId" (selectionChange)="loadEligibleLots()">
+              @for (w of warehouses(); track w.id) { <mat-option [value]="w.id">{{ w.name }} ({{ w.code }})</mat-option> }
+            </mat-select>
+          </mat-form-field>
+          <mat-form-field appearance="outline"><mat-label>Receipt Date *</mat-label><input matInput type="date" formControlName="receiptDate" /></mat-form-field>
+          <mat-form-field appearance="outline">
+            <mat-label>Receipt Type *</mat-label>
+            <mat-select formControlName="receiptType">
+              <mat-option value="NON_NEGOTIABLE">NON_NEGOTIABLE</mat-option>
+              <mat-option value="NEGOTIABLE">NEGOTIABLE</mat-option>
+              <mat-option value="ELECTRONIC">ELECTRONIC</mat-option>
+            </mat-select>
+          </mat-form-field>
+          <mat-form-field appearance="outline"><mat-label>Valid Until</mat-label><input matInput type="date" formControlName="validUntil" /></mat-form-field>
+          <mat-form-field appearance="outline"><mat-label>Insurance Policy No</mat-label><input matInput formControlName="insurancePolicyNo" /></mat-form-field>
+          <mat-form-field appearance="outline"><mat-label>Insured Value (₹)</mat-label><input matInput type="number" step="0.01" formControlName="insuredValue" /></mat-form-field>
+          <mat-form-field appearance="outline"><mat-label>Remarks</mat-label><input matInput formControlName="remarks" /></mat-form-field>
+
+          <div class="lots-selector">
+            <div class="selector-header">
+              <strong>Eligible Lots (Select 1 or more)</strong>
+              <span class="totals-pill">
+                Selected: {{ selectedTotals().count }} lot(s) · {{ selectedTotals().bags }} bags · {{ selectedTotals().qtl | number:'1.3-3' }} Qtl
+              </span>
+            </div>
+            @if (eligibleLots().length === 0) {
+              <p class="empty-inline">Select Trader &amp; Warehouse to load un-receipted active lots.</p>
+            } @else {
+              <div class="table-scroll">
+                <table class="mini-table">
+                  <thead><tr><th></th><th>Lot No</th><th>Grain / Grade</th><th>Godown &amp; Stack</th><th>Moisture</th><th>Bags</th><th>Qty (Qtl)</th></tr></thead>
+                  <tbody>
+                    @for (l of eligibleLots(); track l.lotId) {
+                      <tr>
+                        <td><mat-checkbox [checked]="selectedLotIds().has(l.lotId)" (change)="toggleLot(l.lotId)"></mat-checkbox></td>
+                        <td><span class="code-pill">{{ l.lotNo }}</span></td>
+                        <td>{{ l.grainName }} · {{ l.gradeCode }}</td>
+                        <td>{{ l.godownAndStack || 'Unallocated' }}</td>
+                        <td>{{ l.moisturePct | number:'1.2-2' }}%</td>
+                        <td>{{ l.availableBags }}</td>
+                        <td><strong>{{ l.quantityQuintals | number:'1.3-3' }}</strong></td>
+                      </tr>
+                    }
+                  </tbody>
+                </table>
+              </div>
+            }
+          </div>
+
+          <div class="form-actions">
+            <button mat-button type="button" (click)="panelMode.set('closed')">Cancel</button>
+            <button mat-flat-button color="primary" type="submit" [disabled]="isSaving() || selectedLotIds().size === 0">
+              <mat-icon>check_circle</mat-icon> {{ isSaving() ? 'Issuing…' : 'Issue Warehouse Receipt' }}
+            </button>
+          </div>
+        </form>
+      </mat-card-content>
+    </mat-card>
+  }
+
+  @if (panelMode() === 'view' && selectedReceipt(); as r) {
+    <mat-card class="form-card" appearance="outlined">
+      <mat-card-header class="form-card-header">
+        <div>
+          <mat-card-title>{{ r.receiptNo }} — {{ r.traderName }}</mat-card-title>
+          <mat-card-subtitle>{{ r.warehouseName }} · {{ r.receiptDate | date:'mediumDate' }} · {{ r.totalQuantityQuintals | number:'1.3-3' }} Qtl</mat-card-subtitle>
+        </div>
+        <div class="detail-actions">
+          <button mat-stroked-button (click)="handlePdf(r, 'print')"><mat-icon>print</mat-icon> Print</button>
+          <button mat-stroked-button (click)="handlePdf(r, 'download')"><mat-icon>download</mat-icon> Download</button>
+          <button mat-stroked-button (click)="handlePdf(r, 'reprint')"><mat-icon>content_copy</mat-icon> Reprint</button>
+          <button mat-icon-button (click)="panelMode.set('closed')"><mat-icon>close</mat-icon></button>
+        </div>
+      </mat-card-header>
+      <mat-card-content>
+        <h3 class="sub-heading">Associated Lots</h3>
+        <div class="table-scroll">
+          <table class="mini-table">
+            <thead><tr><th>Lot No</th><th>Grain</th><th>Godown &amp; Stack</th><th>Quality</th><th>Bags</th><th>Qty (Qtl)</th><th>Value (₹)</th></tr></thead>
+            <tbody>
+              @for (d of r.details; track d.receiptDetailId) {
+                <tr>
+                  <td><span class="code-pill">{{ d.lotNo }}</span></td>
+                  <td>{{ d.grainName }}</td>
+                  <td>{{ d.godownAndStack || 'Pending' }}</td>
+                  <td>{{ d.gradeCode }} · M {{ d.moisturePct | number:'1.2-2' }}%</td>
+                  <td>{{ d.receiptBags }}</td>
+                  <td><strong>{{ d.quantityQuintals | number:'1.3-3' }}</strong></td>
+                  <td>₹{{ d.assessedValue | number:'1.2-2' }}</td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+
+        <h3 class="sub-heading">Audit History (Prints, Reprints &amp; Cancellation Approvals)</h3>
+        @if (r.auditHistory.length === 0) {
+          <p class="empty-inline">No audit entries logged yet.</p>
+        } @else {
+          <div class="table-scroll">
+            <table class="mini-table">
+              <thead><tr><th>Action</th><th>Transition</th><th>Remarks</th><th>User</th><th>Timestamp</th></tr></thead>
+              <tbody>
+                @for (a of r.auditHistory; track a.auditId) {
+                  <tr>
+                    <td><span class="code-pill">{{ a.actionType }}</span></td>
+                    <td>{{ a.previousStatus || '—' }} → {{ a.newStatus || '—' }}</td>
+                    <td>{{ a.actionRemarks || '—' }}</td>
+                    <td>{{ a.performedByName || 'System' }}</td>
+                    <td>{{ a.performedOn | date:'short' }}</td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
+        }
+      </mat-card-content>
+    </mat-card>
+  }
+
+  <div class="toolbar-card">
+    <mat-form-field appearance="outline" class="search-field" subscriptSizing="dynamic"><mat-icon matPrefix>search</mat-icon><input matInput [(ngModel)]="search" placeholder="Receipt No, Trader, Mobile, or Lot No…" (keyup.enter)="onSearch()" /></mat-form-field>
+    <mat-form-field appearance="outline" class="filter-field" subscriptSizing="dynamic">
+      <mat-label>Trader</mat-label>
+      <mat-select [(ngModel)]="traderFilter" (selectionChange)="onSearch()"><mat-option [value]="null">All</mat-option>@for (t of traders(); track t.id) { <mat-option [value]="t.id">{{ t.name }}</mat-option> }</mat-select>
+    </mat-form-field>
+    <mat-form-field appearance="outline" class="filter-field" subscriptSizing="dynamic">
+      <mat-label>Warehouse</mat-label>
+      <mat-select [(ngModel)]="warehouseFilter" (selectionChange)="onSearch()"><mat-option [value]="null">All</mat-option>@for (w of warehouses(); track w.id) { <mat-option [value]="w.id">{{ w.name }}</mat-option> }</mat-select>
+    </mat-form-field>
+    <mat-form-field appearance="outline" class="filter-field" subscriptSizing="dynamic">
+      <mat-label>Status</mat-label>
+      <mat-select [(ngModel)]="statusFilter" (selectionChange)="onSearch()">
+        <mat-option value="">All</mat-option><mat-option value="ISSUED">ISSUED</mat-option>
+        <mat-option value="PARTIAL_RELEASED">PARTIAL_RELEASED</mat-option><mat-option value="FULL_RELEASED">FULL_RELEASED</mat-option>
+        <mat-option value="CANCELLED">CANCELLED</mat-option>
+      </mat-select>
+    </mat-form-field>
+    <mat-form-field appearance="outline" class="filter-field" subscriptSizing="dynamic"><mat-label>From Date</mat-label><input matInput type="date" [(ngModel)]="fromDateFilter" /></mat-form-field>
+    <mat-form-field appearance="outline" class="filter-field" subscriptSizing="dynamic"><mat-label>To Date</mat-label><input matInput type="date" [(ngModel)]="toDateFilter" /></mat-form-field>
+    <button mat-flat-button color="primary" (click)="onSearch()">Search</button>
+    <button mat-button (click)="clearFilters()">Reset</button>
+  </div>
+
+  <mat-card class="table-card" appearance="outlined">
+    @if (isLoading()) { <mat-progress-bar mode="indeterminate"></mat-progress-bar> }
+    @if (!isLoading() && items().length === 0) {
+      <div class="empty-state"><mat-icon>receipt_long</mat-icon><span>No warehouse receipts found.</span></div>
+    } @else {
+      <div class="table-scroll">
+        <table mat-table [dataSource]="items()" class="full-table">
+          <ng-container matColumnDef="receiptNo"><th mat-header-cell *matHeaderCellDef>Receipt No</th><td mat-cell *matCellDef="let r"><span class="code-pill">{{ r.receiptNo }}</span><div class="sub">{{ r.receiptDate | date:'mediumDate' }}</div></td></ng-container>
+          <ng-container matColumnDef="trader"><th mat-header-cell *matHeaderCellDef>Trader / Warehouse</th><td mat-cell *matCellDef="let r"><strong>{{ r.traderName }}</strong><div class="sub">{{ r.traderMobile }} · {{ r.warehouseName }}</div></td></ng-container>
+          <ng-container matColumnDef="lots"><th mat-header-cell *matHeaderCellDef>Lots</th><td mat-cell *matCellDef="let r">{{ r.totalLots }} lot(s)<div class="sub">{{ r.lotSummary || '—' }}</div></td></ng-container>
+          <ng-container matColumnDef="qty"><th mat-header-cell *matHeaderCellDef>Quantity</th><td mat-cell *matCellDef="let r"><strong>{{ r.totalQuantityQuintals | number:'1.3-3' }} Qtl</strong><div class="sub">{{ r.totalBags }} bags</div></td></ng-container>
+          <ng-container matColumnDef="status"><th mat-header-cell *matHeaderCellDef>Status</th><td mat-cell *matCellDef="let r"><span class="status-badge" [class.active]="r.receiptStatus === 'ISSUED' && r.approvalStatus !== 'PENDING'" [class.warn]="r.approvalStatus === 'PENDING' || r.receiptStatus === 'PARTIAL_RELEASED'" [class.inactive]="r.isCancelled">{{ r.approvalStatus === 'PENDING' && !r.isCancelled ? 'CANCEL PENDING' : r.receiptStatus }}</span></td></ng-container>
+          <ng-container matColumnDef="actions">
+            <th mat-header-cell *matHeaderCellDef>Actions</th>
+            <td mat-cell *matCellDef="let r">
+              <button mat-icon-button (click)="openView(r)" title="View Details & Audit"><mat-icon>visibility</mat-icon></button>
+              <button mat-icon-button (click)="handlePdf(r, 'print')" title="Print A4 PDF"><mat-icon>print</mat-icon></button>
+              <button mat-icon-button (click)="handlePdf(r, 'download')" title="Download PDF"><mat-icon>download</mat-icon></button>
+              <button mat-icon-button (click)="handlePdf(r, 'reprint')" title="Reprint Duplicate"><mat-icon>content_copy</mat-icon></button>
+              @if (!r.isCancelled && r.receiptStatus === 'ISSUED' && r.approvalStatus !== 'PENDING') {
+                <button mat-icon-button color="warn" (click)="requestCancel(r)" title="Request Cancellation"><mat-icon>cancel</mat-icon></button>
+              }
+              @if (authService.isAdmin() && !r.isCancelled && r.approvalStatus === 'PENDING') {
+                <button mat-icon-button color="primary" (click)="approveCancel(r)" title="Approve Cancellation"><mat-icon>task_alt</mat-icon></button>
+                <button mat-icon-button color="warn" (click)="rejectCancel(r)" title="Reject Cancellation"><mat-icon>highlight_off</mat-icon></button>
+              }
+            </td>
+          </ng-container>
+          <tr mat-header-row *matHeaderRowDef="displayedColumns"></tr>
+          <tr mat-row *matRowDef="let row; columns: displayedColumns;"></tr>
+        </table>
+      </div>
+      <mat-paginator [length]="totalCount()" [pageSize]="pageSize" [pageIndex]="page - 1" [pageSizeOptions]="[5, 10, 25]" (page)="onPage($event)"></mat-paginator>
+    }
+  </mat-card>
+</div>
