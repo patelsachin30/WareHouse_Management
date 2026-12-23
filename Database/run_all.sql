@@ -1,0 +1,28 @@
+-- =============================================================================
+-- GrainStock Pro - Master Schema Runner
+-- Run against the target database (e.g., grainstock_pro_dev):
+--   psql -U postgres -d grainstock_pro_dev -v ON_ERROR_STOP=1 -f Database/run_all.sql
+-- =============================================================================
+
+\set ON_ERROR_STOP on
+
+\echo '==> Running 001_extensions_and_functions.sql'
+\ir Scripts/001_extensions_and_functions.sql
+
+\echo '==> Running 002_master_tables.sql'
+\ir Scripts/002_master_tables.sql
+
+\echo '==> Running 003_transaction_tables.sql'
+\ir Scripts/003_transaction_tables.sql
+
+\echo '==> Running 004_indexes_and_triggers.sql'
+\ir Scripts/004_indexes_and_triggers.sql
+
+\echo '==> Running 005_seed_dev_data.sql'
+\ir Scripts/005_seed_dev_data.sql
+
+\echo '==> GrainStock Pro database setup completed successfully!'
+SELECT table_name
+FROM information_schema.tables
+WHERE table_schema = 'public' AND table_type = 'BASE TABLE'
+ORDER BY table_name;

@@ -1,0 +1,26 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: grainstock-pro-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: grainstock_pro_dev
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+    ports:
+      - "5432:5432"
+    volumes:
+      - grainstock_pgdata:/var/lib/postgresql/data
+      - ./Scripts/001_extensions_and_functions.sql:/docker-entrypoint-initdb.d/001_extensions_and_functions.sql:ro
+      - ./Scripts/002_master_tables.sql:/docker-entrypoint-initdb.d/002_master_tables.sql:ro
+      - ./Scripts/003_transaction_tables.sql:/docker-entrypoint-initdb.d/003_transaction_tables.sql:ro
+      - ./Scripts/004_indexes_and_triggers.sql:/docker-entrypoint-initdb.d/004_indexes_and_triggers.sql:ro
+      - ./Scripts/005_seed_dev_data.sql:/docker-entrypoint-initdb.d/005_seed_dev_data.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d grainstock_pro_dev"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+volumes:
+  grainstock_pgdata:
