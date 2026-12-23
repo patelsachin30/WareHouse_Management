@@ -1,0 +1,81 @@
+<div class="master-page">
+  <header class="page-header no-print">
+    <div>
+      <h1>Reports Center</h1>
+      <p>12 operational, inventory, receipt, ledger, and billing reports with Excel (.xlsx), PDF, and Print</p>
+    </div>
+    <div class="export-actions">
+      <button mat-stroked-button (click)="exportExcel()"><mat-icon>grid_on</mat-icon> Excel (.xlsx)</button>
+      <button mat-stroked-button (click)="exportPdf(false)"><mat-icon>picture_as_pdf</mat-icon> Export PDF</button>
+      <button mat-flat-button color="primary" (click)="exportPdf(true)"><mat-icon>print</mat-icon> Print</button>
+    </div>
+  </header>
+
+  @if (errorMessage(); as err) { <div class="banner error no-print"><mat-icon>error_outline</mat-icon><span>{{ err }}</span></div> }
+
+  <div class="reports-grid">
+    <mat-card class="catalog-card no-print" appearance="outlined">
+      <mat-card-content>
+        <div class="catalog-list">
+          @for (r of catalog(); track r.reportKey) {
+            <button type="button" class="catalog-item" [class.selected]="selectedReportKey() === r.reportKey" (click)="selectReport(r.reportKey)">
+              <strong>{{ r.title }}</strong>
+              <span>{{ r.category }}</span>
+            </button>
+          }
+        </div>
+      </mat-card-content>
+    </mat-card>
+
+    <div class="report-content">
+      <div class="toolbar-card no-print">
+        <mat-form-field appearance="outline" class="filter-field" subscriptSizing="dynamic"><mat-label>From Date</mat-label><input matInput type="date" [(ngModel)]="fromDate" /></mat-form-field>
+        <mat-form-field appearance="outline" class="filter-field" subscriptSizing="dynamic"><mat-label>To Date</mat-label><input matInput type="date" [(ngModel)]="toDate" /></mat-form-field>
+        <mat-form-field appearance="outline" class="filter-field" subscriptSizing="dynamic">
+          <mat-label>Trader</mat-label>
+          <mat-select [(ngModel)]="traderId"><mat-option [value]="null">All Traders</mat-option>@for (t of traders(); track t.id) { <mat-option [value]="t.id">{{ t.name }}</mat-option> }</mat-select>
+        </mat-form-field>
+        <mat-form-field appearance="outline" class="filter-field" subscriptSizing="dynamic">
+          <mat-label>Warehouse</mat-label>
+          <mat-select [(ngModel)]="warehouseId"><mat-option [value]="null">All Warehouses</mat-option>@for (w of warehouses(); track w.id) { <mat-option [value]="w.id">{{ w.name }}</mat-option> }</mat-select>
+        </mat-form-field>
+        <mat-form-field appearance="outline" class="filter-field" subscriptSizing="dynamic">
+          <mat-label>Grain</mat-label>
+          <mat-select [(ngModel)]="grainId"><mat-option [value]="null">All Grains</mat-option>@for (g of grains(); track g.id) { <mat-option [value]="g.id">{{ g.name }}</mat-option> }</mat-select>
+        </mat-form-field>
+        <button mat-flat-button color="primary" (click)="page = 1; runReport()">Run Report</button>
+        <button mat-button (click)="clearFilters()">Reset</button>
+      </div>
+
+      <mat-card class="table-card" appearance="outlined">
+        @if (isLoading()) { <mat-progress-bar mode="indeterminate"></mat-progress-bar> }
+        @if (reportData(); as rep) {
+          <div class="report-head">
+            <div>
+              <h2>{{ rep.title }}</h2>
+              <span class="sub">{{ rep.filterSummary }} · Generated {{ rep.generatedAtUtc | date:'medium' }}</span>
+            </div>
+            <span class="code-pill">{{ rep.totalCount }} record(s)</span>
+          </div>
+          @if (!isLoading() && rep.rows.length === 0) {
+            <div class="empty-state"><mat-icon>description</mat-icon><span>No records matched your filter criteria.</span></div>
+          } @else {
+            <div class="table-scroll">
+              <table class="report-table">
+                <thead><tr>@for (col of rep.columns; track col) { <th>{{ col }}</th> }</tr></thead>
+                <tbody>
+                  @for (row of rep.rows; track $index) {
+                    <tr>@for (cell of row; track $index) { <td>{{ cell }}</td> }</tr>
+                  }
+                </tbody>
+              </table>
+            </div>
+            <mat-paginator class="no-print" [length]="rep.totalCount" [pageSize]="rep.pageSize" [pageIndex]="rep.page - 1" [pageSizeOptions]="[10, 20, 50, 100]" (page)="onPage($event)"></mat-paginator>
+          }
+        } @else if (!isLoading()) {
+          <div class="empty-state"><mat-icon>assessment</mat-icon><span>Select a report and click Run Report.</span></div>
+        }
+      </mat-card>
+    </div>
+  </div>
+</div>

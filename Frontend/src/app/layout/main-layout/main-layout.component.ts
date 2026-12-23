@@ -60,6 +60,7 @@ export class MainLayoutComponent implements OnInit {
     { label: 'Outward & Gate Pass', icon: 'local_shipping', route: '/outward' },
     { label: 'Stock & Ledger', icon: 'menu_book', route: '/stock' },
     { label: 'Billing & Payments', icon: 'payments', route: '/billing' },
+    { label: 'Reports Center', icon: 'assessment', route: '/reports' },
     { label: 'User Master', icon: 'group', route: '/users' },
     { label: 'Roles & Permissions', icon: 'admin_panel_settings', route: '/roles' }
   ];
