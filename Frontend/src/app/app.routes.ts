@@ -64,6 +64,16 @@ export const routes: Routes = [
           import('./features/inward/inward.component').then((m) => m.InwardComponent)
       },
       {
+        path: 'quality',
+        loadComponent: () =>
+          import('./features/quality/quality.component').then((m) => m.QualityComponent)
+      },
+      {
+        path: 'lots',
+        loadComponent: () =>
+          import('./features/lots/lots.component').then((m) => m.LotsComponent)
+      },
+      {
         path: 'users',
         loadComponent: () =>
           import('./features/users/users.component').then((m) => m.UsersComponent)

@@ -21,6 +21,9 @@
 \echo '==> Running 005_seed_dev_data.sql'
 \ir Scripts/005_seed_dev_data.sql
 
+\echo '==> Running 006_quality_inspector_name.sql'
+\ir Scripts/006_quality_inspector_name.sql
+
 \echo '==> GrainStock Pro database setup completed successfully!'
 SELECT table_name
 FROM information_schema.tables

@@ -1,0 +1,226 @@
+<div class="master-page">
+  <header class="page-header">
+    <div>
+      <h1>Lot Management &amp; Allocation</h1>
+      <p>Generate unique lots (GW-YYYY-000001), allocate across godowns &amp; stacks, and track lot-wise stock</p>
+    </div>
+    <button mat-flat-button color="primary" (click)="openCreateLot()">
+      <mat-icon>add</mat-icon> Create Lot from Inward
+    </button>
+  </header>
+
+  @if (errorMessage(); as err) { <div class="banner error"><mat-icon>error_outline</mat-icon><span>{{ err }}</span></div> }
+  @if (successMessage(); as msg) { <div class="banner success"><mat-icon>check_circle</mat-icon><span>{{ msg }}</span></div> }
+
+  @if (panelMode() === 'create') {
+    <mat-card class="form-card" appearance="outlined">
+      <mat-card-header class="form-card-header">
+        <div>
+          <mat-card-title>Create New Lot</mat-card-title>
+          <mat-card-subtitle>Lot Number auto-generates as GW-YYYY-000001; cannot exceed inward remaining weight</mat-card-subtitle>
+        </div>
+        <button mat-icon-button (click)="panelMode.set('closed')"><mat-icon>close</mat-icon></button>
+      </mat-card-header>
+      <mat-card-content>
+        <form [formGroup]="createForm" (ngSubmit)="saveLot()" class="form-grid">
+          <mat-form-field appearance="outline" class="col-span-2">
+            <mat-label>Submitted Inward Entry *</mat-label>
+            <mat-select formControlName="inwardId" (selectionChange)="onInwardSelected($event.value)">
+              @for (i of readyInwards(); track i.inwardId) {
+                <mat-option [value]="i.inwardId">
+                  {{ i.inwardNo }} — {{ i.traderName }} · {{ i.grainName }} (Avail: {{ i.remainingWeightForLots | number:'1.3-3' }} {{ i.unitCode }})
+                </mat-option>
+              }
+            </mat-select>
+          </mat-form-field>
+          @if (selectedInward(); as inw) {
+            <div class="info-pill col-span-2">
+              Trader: <strong>{{ inw.traderName }}</strong> · Grain: <strong>{{ inw.grainName }}</strong> · Remaining: <strong>{{ inw.remainingWeightForLots | number:'1.3-3' }} {{ inw.unitCode }}</strong>
+            </div>
+          }
+          <mat-form-field appearance="outline"><mat-label>Lot Weight *</mat-label><input matInput type="number" step="0.001" min="0.001" formControlName="initialWeight" /></mat-form-field>
+          <mat-form-field appearance="outline"><mat-label>Lot Bags *</mat-label><input matInput type="number" min="0" formControlName="initialBags" /></mat-form-field>
+          <mat-form-field appearance="outline">
+            <mat-label>Grade *</mat-label>
+            <mat-select formControlName="gradeCode">
+              <mat-option value="GRADE_A">GRADE_A</mat-option><mat-option value="FAQ">FAQ</mat-option>
+              <mat-option value="GRADE_B">GRADE_B</mat-option><mat-option value="GRADE_C">GRADE_C</mat-option>
+              <mat-option value="NON_FAQ">NON_FAQ</mat-option>
+            </mat-select>
+          </mat-form-field>
+          <mat-form-field appearance="outline">
+            <mat-label>Bag Type *</mat-label>
+            <mat-select formControlName="bagType">
+              <mat-option value="JUTE_50KG">JUTE_50KG</mat-option><mat-option value="JUTE_100KG">JUTE_100KG</mat-option>
+              <mat-option value="PP_50KG">PP_50KG</mat-option><mat-option value="PP_25KG">PP_25KG</mat-option>
+              <mat-option value="LOOSE_BULK">LOOSE_BULK</mat-option>
+            </mat-select>
+          </mat-form-field>
+          <mat-form-field appearance="outline"><mat-label>Moisture %</mat-label><input matInput type="number" step="0.01" formControlName="moisturePct" /></mat-form-field>
+          <mat-form-field appearance="outline"><mat-label>Deposit Date *</mat-label><input matInput type="date" formControlName="depositDate" /></mat-form-field>
+          <mat-form-field appearance="outline"><mat-label>Crop Year</mat-label><input matInput formControlName="cropYear" placeholder="2026-27" /></mat-form-field>
+          <mat-form-field appearance="outline"><mat-label>Monthly Storage Rate (₹)</mat-label><input matInput type="number" step="0.01" formControlName="monthlyStorageRate" /></mat-form-field>
+          <div class="form-actions">
+            <button mat-button type="button" (click)="panelMode.set('closed')">Cancel</button>
+            <button mat-flat-button color="primary" type="submit" [disabled]="isSaving()">{{ isSaving() ? 'Creating…' : 'Create Lot' }}</button>
+          </div>
+        </form>
+      </mat-card-content>
+    </mat-card>
+  }
+
+  @if (panelMode() === 'allocate' && selectedLot(); as lot) {
+    <mat-card class="form-card" appearance="outlined">
+      <mat-card-header class="form-card-header">
+        <div>
+          <mat-card-title>Allocate Lot {{ lot.lotNo }} to Godowns &amp; Stacks</mat-card-title>
+          <mat-card-subtitle>Unallocated: {{ lot.unallocatedWeight | number:'1.3-3' }} {{ lot.unitCode }} / {{ lot.unallocatedBags }} bags</mat-card-subtitle>
+        </div>
+        <button mat-icon-button (click)="panelMode.set('closed')"><mat-icon>close</mat-icon></button>
+      </mat-card-header>
+      <mat-card-content>
+        <form [formGroup]="allocForm" (ngSubmit)="saveAllocations()">
+          <div formArrayName="allocations" class="alloc-list">
+            @for (ctrl of allocationsArray.controls; track $index) {
+              <div [formGroupName]="$index" class="alloc-row">
+                <mat-form-field appearance="outline" subscriptSizing="dynamic">
+                  <mat-label>Godown *</mat-label>
+                  <mat-select formControlName="godownId" (selectionChange)="onAllocGodownChange($index, $event.value)">
+                    @for (g of allocGodowns(); track g.id) { <mat-option [value]="g.id">{{ g.name }} ({{ g.code }})</mat-option> }
+                  </mat-select>
+                </mat-form-field>
+                <mat-form-field appearance="outline" subscriptSizing="dynamic">
+                  <mat-label>Stack *</mat-label>
+                  <mat-select formControlName="stackId">
+                    @for (s of allocStacksMap()[$index] || []; track s.id) { <mat-option [value]="s.id">{{ s.name }} ({{ s.code }})</mat-option> }
+                  </mat-select>
+                </mat-form-field>
+                <mat-form-field appearance="outline" subscriptSizing="dynamic">
+                  <mat-label>Bags *</mat-label>
+                  <input matInput type="number" min="0" formControlName="allocatedBags" />
+                </mat-form-field>
+                <mat-form-field appearance="outline" subscriptSizing="dynamic">
+                  <mat-label>Weight *</mat-label>
+                  <input matInput type="number" step="0.001" min="0.001" formControlName="allocatedWeight" />
+                </mat-form-field>
+                <mat-form-field appearance="outline" subscriptSizing="dynamic">
+                  <mat-label>Date *</mat-label>
+                  <input matInput type="date" formControlName="allocationDate" />
+                </mat-form-field>
+                <button mat-icon-button type="button" color="warn" (click)="removeAllocationRow($index)" [disabled]="allocationsArray.length === 1"><mat-icon>delete_outline</mat-icon></button>
+              </div>
+            }
+          </div>
+          <div class="alloc-actions">
+            <button mat-stroked-button type="button" (click)="addAllocationRow()"><mat-icon>add</mat-icon> Split to Another Stack</button>
+            <div class="spacer"></div>
+            <button mat-button type="button" (click)="panelMode.set('closed')">Cancel</button>
+            <button mat-flat-button color="primary" type="submit" [disabled]="isSaving()">{{ isSaving() ? 'Allocating…' : 'Confirm Allocation' }}</button>
+          </div>
+        </form>
+      </mat-card-content>
+    </mat-card>
+  }
+
+  @if (panelMode() === 'history' && selectedLot(); as lot) {
+    <mat-card class="form-card" appearance="outlined">
+      <mat-card-header class="form-card-header">
+        <div>
+          <mat-card-title>Allocation History — {{ lot.lotNo }}</mat-card-title>
+          <mat-card-subtitle>{{ lot.traderName }} · {{ lot.grainName }} · Stock: {{ lot.availableWeight | number:'1.3-3' }} {{ lot.unitCode }}</mat-card-subtitle>
+        </div>
+        <button mat-icon-button (click)="panelMode.set('closed')"><mat-icon>close</mat-icon></button>
+      </mat-card-header>
+      <mat-card-content>
+        @if (lot.allocations.length === 0) {
+          <p class="empty-inline">No stack allocations recorded yet for this lot.</p>
+        } @else {
+          <div class="table-scroll">
+            <table class="history-table">
+              <thead><tr><th>Seq</th><th>Godown</th><th>Stack</th><th>Allocated</th><th>Released</th><th>Available</th><th>Date</th><th>Status</th></tr></thead>
+              <tbody>
+                @for (a of lot.allocations; track a.allocationId) {
+                  <tr>
+                    <td>#{{ a.allocationSeq }}</td>
+                    <td>{{ a.godownName }}</td>
+                    <td><span class="code-pill">{{ a.stackCode }}</span></td>
+                    <td>{{ a.allocatedWeight | number:'1.3-3' }} ({{ a.allocatedBags }} bags)</td>
+                    <td>{{ a.releasedWeight | number:'1.3-3' }}</td>
+                    <td><strong>{{ a.availableWeight | number:'1.3-3' }}</strong></td>
+                    <td>{{ a.allocationDate | date:'mediumDate' }}</td>
+                    <td><span class="status-badge active">{{ a.allocationStatus }}</span></td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
+        }
+      </mat-card-content>
+    </mat-card>
+  }
+
+  <div class="toolbar-card">
+    <mat-form-field appearance="outline" class="filter-field" subscriptSizing="dynamic"><mat-label>Lot No</mat-label><input matInput [(ngModel)]="lotNoFilter" placeholder="GW-2026-" (keyup.enter)="onSearch()" /></mat-form-field>
+    <mat-form-field appearance="outline" class="filter-field" subscriptSizing="dynamic">
+      <mat-label>Trader</mat-label>
+      <mat-select [(ngModel)]="traderFilter" (selectionChange)="onSearch()"><mat-option [value]="null">All</mat-option>@for (t of traders(); track t.id) { <mat-option [value]="t.id">{{ t.name }}</mat-option> }</mat-select>
+    </mat-form-field>
+    <mat-form-field appearance="outline" class="filter-field" subscriptSizing="dynamic">
+      <mat-label>Grain</mat-label>
+      <mat-select [(ngModel)]="grainFilter" (selectionChange)="onSearch()"><mat-option [value]="null">All</mat-option>@for (g of grains(); track g.id) { <mat-option [value]="g.id">{{ g.name }}</mat-option> }</mat-select>
+    </mat-form-field>
+    <mat-form-field appearance="outline" class="filter-field" subscriptSizing="dynamic">
+      <mat-label>Warehouse</mat-label>
+      <mat-select [(ngModel)]="warehouseFilter" (selectionChange)="onWarehouseFilterChange()"><mat-option [value]="null">All</mat-option>@for (w of warehouses(); track w.id) { <mat-option [value]="w.id">{{ w.name }}</mat-option> }</mat-select>
+    </mat-form-field>
+    <mat-form-field appearance="outline" class="filter-field" subscriptSizing="dynamic">
+      <mat-label>Godown</mat-label>
+      <mat-select [(ngModel)]="godownFilter" (selectionChange)="onGodownFilterChange()"><mat-option [value]="null">All</mat-option>@for (g of filterGodowns(); track g.id) { <mat-option [value]="g.id">{{ g.name }}</mat-option> }</mat-select>
+    </mat-form-field>
+    <mat-form-field appearance="outline" class="filter-field" subscriptSizing="dynamic">
+      <mat-label>Stack</mat-label>
+      <mat-select [(ngModel)]="stackFilter" (selectionChange)="onSearch()"><mat-option [value]="null">All</mat-option>@for (s of filterStacks(); track s.id) { <mat-option [value]="s.id">{{ s.name }}</mat-option> }</mat-select>
+    </mat-form-field>
+    <mat-form-field appearance="outline" class="filter-field" subscriptSizing="dynamic"><mat-label>From Date</mat-label><input matInput type="date" [(ngModel)]="fromDateFilter" /></mat-form-field>
+    <mat-form-field appearance="outline" class="filter-field" subscriptSizing="dynamic"><mat-label>To Date</mat-label><input matInput type="date" [(ngModel)]="toDateFilter" /></mat-form-field>
+    <mat-form-field appearance="outline" class="filter-field" subscriptSizing="dynamic">
+      <mat-label>Status</mat-label>
+      <mat-select [(ngModel)]="statusFilter" (selectionChange)="onSearch()">
+        <mat-option value="">All</mat-option><mat-option value="OPEN">OPEN</mat-option><mat-option value="ALLOCATED">ALLOCATED</mat-option>
+        <mat-option value="PARTIAL_RELEASE">PARTIAL_RELEASE</mat-option><mat-option value="CLOSED">CLOSED</mat-option>
+      </mat-select>
+    </mat-form-field>
+    <button mat-flat-button color="primary" (click)="onSearch()">Filter</button>
+    <button mat-button (click)="clearFilters()">Reset</button>
+  </div>
+
+  <mat-card class="table-card" appearance="outlined">
+    @if (isLoading()) { <mat-progress-bar mode="indeterminate"></mat-progress-bar> }
+    @if (!isLoading() && items().length === 0) {
+      <div class="empty-state"><mat-icon>inventory_2</mat-icon><span>No lots match the current filters.</span></div>
+    } @else {
+      <div class="table-scroll">
+        <table mat-table [dataSource]="items()" class="full-table">
+          <ng-container matColumnDef="lotNo"><th mat-header-cell *matHeaderCellDef>Lot No / Date</th><td mat-cell *matCellDef="let r"><span class="code-pill">{{ r.lotNo }}</span><div class="sub">{{ r.depositDate | date:'mediumDate' }} · {{ r.inwardNo }}</div></td></ng-container>
+          <ng-container matColumnDef="traderGrain"><th mat-header-cell *matHeaderCellDef>Trader / Grain</th><td mat-cell *matCellDef="let r"><strong>{{ r.traderName }}</strong><div class="sub">{{ r.grainName }} · {{ r.warehouseName }}</div></td></ng-container>
+          <ng-container matColumnDef="location"><th mat-header-cell *matHeaderCellDef>Stacks</th><td mat-cell *matCellDef="let r">{{ r.stackSummary || 'Unallocated' }}</td></ng-container>
+          <ng-container matColumnDef="quantities"><th mat-header-cell *matHeaderCellDef>Avail / Initial</th><td mat-cell *matCellDef="let r"><strong>{{ r.availableWeight | number:'1.3-3' }}</strong> / {{ r.initialWeight | number:'1.3-3' }} {{ r.unitCode }}<div class="sub">{{ r.availableBags }} / {{ r.initialBags }} bags</div></td></ng-container>
+          <ng-container matColumnDef="grade"><th mat-header-cell *matHeaderCellDef>Grade / M%</th><td mat-cell *matCellDef="let r">{{ r.gradeCode }}<div class="sub">{{ r.moisturePct | number:'1.2-2' }}%</div></td></ng-container>
+          <ng-container matColumnDef="status"><th mat-header-cell *matHeaderCellDef>Status</th><td mat-cell *matCellDef="let r"><span class="status-badge" [class.active]="r.lotStatus === 'ALLOCATED' || r.lotStatus === 'PARTIAL_RELEASE'" [class.warn]="r.lotStatus === 'OPEN'" [class.inactive]="r.lotStatus === 'CANCELLED'">{{ r.lotStatus }}</span></td></ng-container>
+          <ng-container matColumnDef="actions">
+            <th mat-header-cell *matHeaderCellDef>Actions</th>
+            <td mat-cell *matCellDef="let r">
+              @if (!r.isCancelled && r.unallocatedWeight > 0) {
+                <button mat-icon-button color="primary" (click)="openAllocate(r)" title="Allocate to Stack"><mat-icon>add_location_alt</mat-icon></button>
+              }
+              <button mat-icon-button (click)="openHistory(r)" title="Allocation History"><mat-icon>history</mat-icon></button>
+            </td>
+          </ng-container>
+          <tr mat-header-row *matHeaderRowDef="displayedColumns"></tr>
+          <tr mat-row *matRowDef="let row; columns: displayedColumns;"></tr>
+        </table>
+      </div>
+      <mat-paginator [length]="totalCount()" [pageSize]="pageSize" [pageIndex]="page - 1" [pageSizeOptions]="[5, 10, 25]" (page)="onPage($event)"></mat-paginator>
+    }
+  </mat-card>
+</div>

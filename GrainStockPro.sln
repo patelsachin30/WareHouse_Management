@@ -7,6 +7,8 @@ Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "Backend", "Backend", "{1AE8
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "GrainStockPro.Api", "Backend\GrainStockPro.Api\GrainStockPro.Api.csproj", "{EC437121-0DF7-40FC-B17F-551DE2802BD4}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "GrainStockPro.Tests", "Backend\GrainStockPro.Tests\GrainStockPro.Tests.csproj", "{4FACAD4E-9087-477C-9268-B9F5E2D7CA2B}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -29,11 +31,24 @@ Global
 		{EC437121-0DF7-40FC-B17F-551DE2802BD4}.Release|x64.Build.0 = Release|Any CPU
 		{EC437121-0DF7-40FC-B17F-551DE2802BD4}.Release|x86.ActiveCfg = Release|Any CPU
 		{EC437121-0DF7-40FC-B17F-551DE2802BD4}.Release|x86.Build.0 = Release|Any CPU
+		{4FACAD4E-9087-477C-9268-B9F5E2D7CA2B}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{4FACAD4E-9087-477C-9268-B9F5E2D7CA2B}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{4FACAD4E-9087-477C-9268-B9F5E2D7CA2B}.Debug|x64.ActiveCfg = Debug|Any CPU
+		{4FACAD4E-9087-477C-9268-B9F5E2D7CA2B}.Debug|x64.Build.0 = Debug|Any CPU
+		{4FACAD4E-9087-477C-9268-B9F5E2D7CA2B}.Debug|x86.ActiveCfg = Debug|Any CPU
+		{4FACAD4E-9087-477C-9268-B9F5E2D7CA2B}.Debug|x86.Build.0 = Debug|Any CPU
+		{4FACAD4E-9087-477C-9268-B9F5E2D7CA2B}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{4FACAD4E-9087-477C-9268-B9F5E2D7CA2B}.Release|Any CPU.Build.0 = Release|Any CPU
+		{4FACAD4E-9087-477C-9268-B9F5E2D7CA2B}.Release|x64.ActiveCfg = Release|Any CPU
+		{4FACAD4E-9087-477C-9268-B9F5E2D7CA2B}.Release|x64.Build.0 = Release|Any CPU
+		{4FACAD4E-9087-477C-9268-B9F5E2D7CA2B}.Release|x86.ActiveCfg = Release|Any CPU
+		{4FACAD4E-9087-477C-9268-B9F5E2D7CA2B}.Release|x86.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE
 	EndGlobalSection
 	GlobalSection(NestedProjects) = preSolution
 		{EC437121-0DF7-40FC-B17F-551DE2802BD4} = {1AE8ACA6-933B-BF2A-3671-3E2EAC007D16}
+		{4FACAD4E-9087-477C-9268-B9F5E2D7CA2B} = {1AE8ACA6-933B-BF2A-3671-3E2EAC007D16}
 	EndGlobalSection
 EndGlobal

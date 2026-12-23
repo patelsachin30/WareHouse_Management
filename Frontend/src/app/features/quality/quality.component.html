@@ -1,0 +1,107 @@
+<div class="master-page">
+  <header class="page-header">
+    <div>
+      <h1>Quality Inspection</h1>
+      <p>Record moisture, foreign matter, damaged grain, grain grade, inspector details, and remarks</p>
+    </div>
+    <button mat-flat-button color="primary" (click)="openCreate()">
+      <mat-icon>science</mat-icon> New Inspection
+    </button>
+  </header>
+
+  @if (errorMessage(); as err) { <div class="banner error"><mat-icon>error_outline</mat-icon><span>{{ err }}</span></div> }
+  @if (successMessage(); as msg) { <div class="banner success"><mat-icon>check_circle</mat-icon><span>{{ msg }}</span></div> }
+
+  @if (showForm()) {
+    <mat-card class="form-card" appearance="outlined">
+      <mat-card-header class="form-card-header">
+        <mat-card-title>Record Quality Inspection</mat-card-title>
+        <button mat-icon-button (click)="showForm.set(false)"><mat-icon>close</mat-icon></button>
+      </mat-card-header>
+      <mat-card-content>
+        <form [formGroup]="form" (ngSubmit)="save()" class="form-grid">
+          <mat-form-field appearance="outline" class="col-span-2">
+            <mat-label>Inward Entry *</mat-label>
+            <mat-select formControlName="inwardId">
+              @for (i of inwards(); track i.inwardId) {
+                <mat-option [value]="i.inwardId">{{ i.inwardNo }} — {{ i.traderName }} ({{ i.grainName }}, {{ i.actualNetWeight | number:'1.3-3' }} {{ i.unitCode }})</mat-option>
+              }
+            </mat-select>
+          </mat-form-field>
+          <mat-form-field appearance="outline"><mat-label>Moisture % *</mat-label><input matInput type="number" step="0.01" min="0" max="100" formControlName="moisturePct" /></mat-form-field>
+          <mat-form-field appearance="outline"><mat-label>Foreign Matter % *</mat-label><input matInput type="number" step="0.01" min="0" max="100" formControlName="foreignMatterPct" /></mat-form-field>
+          <mat-form-field appearance="outline"><mat-label>Damaged Grain % *</mat-label><input matInput type="number" step="0.01" min="0" max="100" formControlName="damagedGrainPct" /></mat-form-field>
+          <mat-form-field appearance="outline">
+            <mat-label>Grain Grade *</mat-label>
+            <mat-select formControlName="gradeCode">
+              <mat-option value="GRADE_A">GRADE_A</mat-option>
+              <mat-option value="FAQ">FAQ</mat-option>
+              <mat-option value="GRADE_B">GRADE_B</mat-option>
+              <mat-option value="GRADE_C">GRADE_C</mat-option>
+              <mat-option value="NON_FAQ">NON_FAQ</mat-option>
+              <mat-option value="REJECTED">REJECTED</mat-option>
+            </mat-select>
+          </mat-form-field>
+          <mat-form-field appearance="outline">
+            <mat-label>Inspection Result *</mat-label>
+            <mat-select formControlName="testResult">
+              <mat-option value="PASS">PASS</mat-option>
+              <mat-option value="CONDITIONAL_PASS">CONDITIONAL_PASS</mat-option>
+              <mat-option value="FAIL">FAIL</mat-option>
+            </mat-select>
+          </mat-form-field>
+          <mat-form-field appearance="outline"><mat-label>Inspector Name *</mat-label><input matInput formControlName="inspectorName" /></mat-form-field>
+          <mat-form-field appearance="outline"><mat-label>Inspection Date *</mat-label><input matInput type="date" formControlName="inspectionDate" /></mat-form-field>
+          <mat-form-field appearance="outline"><mat-label>Sample Code</mat-label><input matInput formControlName="sampleCode" /></mat-form-field>
+          <div class="checkbox-field"><mat-checkbox formControlName="liveInfestation">Live Infestation Detected</mat-checkbox></div>
+          <mat-form-field appearance="outline" class="col-span-2"><mat-label>Quality Remarks</mat-label><input matInput formControlName="remarks" /></mat-form-field>
+          <div class="form-actions">
+            <button mat-button type="button" (click)="showForm.set(false)">Cancel</button>
+            <button mat-flat-button color="primary" type="submit" [disabled]="isSaving()">{{ isSaving() ? 'Saving…' : 'Save Inspection' }}</button>
+          </div>
+        </form>
+      </mat-card-content>
+    </mat-card>
+  }
+
+  <div class="toolbar-card">
+    <mat-form-field appearance="outline" class="filter-field" subscriptSizing="dynamic">
+      <mat-label>Grain</mat-label>
+      <mat-select [(ngModel)]="grainFilter" (selectionChange)="onSearch()">
+        <mat-option [value]="null">All Grains</mat-option>
+        @for (g of grains(); track g.id) { <mat-option [value]="g.id">{{ g.name }}</mat-option> }
+      </mat-select>
+    </mat-form-field>
+    <mat-form-field appearance="outline" class="filter-field" subscriptSizing="dynamic">
+      <mat-label>Grade</mat-label>
+      <mat-select [(ngModel)]="gradeFilter" (selectionChange)="onSearch()">
+        <mat-option value="">All Grades</mat-option>
+        <mat-option value="GRADE_A">GRADE_A</mat-option><mat-option value="FAQ">FAQ</mat-option>
+        <mat-option value="GRADE_B">GRADE_B</mat-option><mat-option value="NON_FAQ">NON_FAQ</mat-option>
+        <mat-option value="REJECTED">REJECTED</mat-option>
+      </mat-select>
+    </mat-form-field>
+    <button mat-stroked-button (click)="onSearch()">Filter</button>
+  </div>
+
+  <mat-card class="table-card" appearance="outlined">
+    @if (isLoading()) { <mat-progress-bar mode="indeterminate"></mat-progress-bar> }
+    @if (!isLoading() && items().length === 0) {
+      <div class="empty-state"><mat-icon>science</mat-icon><span>No quality inspections recorded yet.</span></div>
+    } @else {
+      <div class="table-scroll">
+        <table mat-table [dataSource]="items()" class="full-table">
+          <ng-container matColumnDef="testNo"><th mat-header-cell *matHeaderCellDef>Test No</th><td mat-cell *matCellDef="let r"><span class="code-pill">{{ r.testNo }}</span></td></ng-container>
+          <ng-container matColumnDef="inwardNo"><th mat-header-cell *matHeaderCellDef>Inward / Grain</th><td mat-cell *matCellDef="let r"><strong>{{ r.inwardNo }}</strong><div class="sub">{{ r.grainName }} {{ r.lotNo ? '· ' + r.lotNo : '' }}</div></td></ng-container>
+          <ng-container matColumnDef="metrics"><th mat-header-cell *matHeaderCellDef>M / FM / Dmg %</th><td mat-cell *matCellDef="let r">{{ r.moisturePct | number:'1.2-2' }}% / {{ r.foreignMatterPct | number:'1.2-2' }}% / {{ r.damagedGrainPct | number:'1.2-2' }}%</td></ng-container>
+          <ng-container matColumnDef="grade"><th mat-header-cell *matHeaderCellDef>Grade / Result</th><td mat-cell *matCellDef="let r"><span class="status-badge" [class.active]="r.testResult === 'PASS'" [class.warn]="r.testResult === 'CONDITIONAL_PASS'" [class.inactive]="r.testResult === 'FAIL'">{{ r.gradeCode }} · {{ r.testResult }}</span></td></ng-container>
+          <ng-container matColumnDef="inspector"><th mat-header-cell *matHeaderCellDef>Inspector</th><td mat-cell *matCellDef="let r">{{ r.inspectorName || '—' }}</td></ng-container>
+          <ng-container matColumnDef="date"><th mat-header-cell *matHeaderCellDef>Date</th><td mat-cell *matCellDef="let r">{{ r.testedOn | date:'mediumDate' }}</td></ng-container>
+          <tr mat-header-row *matHeaderRowDef="displayedColumns"></tr>
+          <tr mat-row *matRowDef="let row; columns: displayedColumns;"></tr>
+        </table>
+      </div>
+      <mat-paginator [length]="totalCount()" [pageSize]="pageSize" [pageIndex]="page - 1" [pageSizeOptions]="[5, 10, 25]" (page)="onPage($event)"></mat-paginator>
+    }
+  </mat-card>
+</div>

@@ -48,6 +48,8 @@ builder.Services.AddScoped<IGodownManager, GodownManager>();
 builder.Services.AddScoped<IStackManager, StackManager>();
 builder.Services.AddScoped<ITraderManager, TraderManager>();
 builder.Services.AddScoped<IInwardManager, InwardManager>();
+builder.Services.AddScoped<IQualityTestManager, QualityTestManager>();
+builder.Services.AddScoped<ILotManager, LotManager>();
 
 // Register Controllers
 builder.Services.AddControllers();
