@@ -59,6 +59,60 @@ public sealed class UserManager : IUserManager
             cancellationToken: cancellationToken);
     }
 
+    public async Task<PagedResult<UserListItemDto>> GetPagedUsersAsync(
+        string? search, bool? isActive, int page, int pageSize, CancellationToken cancellationToken = default)
+    {
+        page = Math.Max(1, page);
+        pageSize = Math.Clamp(pageSize, 1, 100);
+        var offset = (page - 1) * pageSize;
+        var orgId = _currentTenant.OrganizationId;
+        var pattern = string.IsNullOrWhiteSpace(search) ? null : $"%{search.Trim()}%";
+
+        const string countSql = """
+            SELECT COUNT(*)::INT
+            FROM user_master u
+            WHERE u.organization_id = @OrganizationId
+              AND (@IsActive::BOOLEAN IS NULL OR u.is_active = @IsActive)
+              AND (@Pattern::TEXT IS NULL OR
+                   u.full_name ILIKE @Pattern OR
+                   u.email ILIKE @Pattern OR
+                   u.username ILIKE @Pattern);
+            """;
+
+        const string listSql = """
+            SELECT
+                u.user_id, u.organization_id, u.role_id, r.role_code, r.role_name,
+                u.username, u.email, u.mobile_no, u.full_name,
+                u.is_locked, u.is_active, u.last_login_on, u.created_on
+            FROM user_master u
+            INNER JOIN role_master r ON r.organization_id = u.organization_id AND r.role_id = u.role_id
+            WHERE u.organization_id = @OrganizationId
+              AND (@IsActive::BOOLEAN IS NULL OR u.is_active = @IsActive)
+              AND (@Pattern::TEXT IS NULL OR
+                   u.full_name ILIKE @Pattern OR
+                   u.email ILIKE @Pattern OR
+                   u.username ILIKE @Pattern)
+            ORDER BY u.created_on DESC
+            LIMIT @PageSize OFFSET @Offset;
+            """;
+
+        var param = new { OrganizationId = orgId, IsActive = isActive, Pattern = pattern, PageSize = pageSize, Offset = offset };
+        var total = await _dbHelper.ExecuteScalarAsync<int>(countSql, param, cancellationToken: cancellationToken);
+        var items = await _dbHelper.QueryAsync<UserListItemDto>(listSql, param, cancellationToken: cancellationToken);
+        return PagedResult<UserListItemDto>.Create(items, total, page, pageSize);
+    }
+
+    public Task<IReadOnlyList<LookupItemDto>> GetLookupAsync(CancellationToken cancellationToken = default)
+    {
+        const string sql = """
+            SELECT user_id AS id, username AS code, full_name AS name
+            FROM user_master
+            WHERE organization_id = @OrganizationId AND is_active = TRUE
+            ORDER BY full_name;
+            """;
+        return _dbHelper.QueryAsync<LookupItemDto>(sql, new { OrganizationId = _currentTenant.OrganizationId }, cancellationToken: cancellationToken);
+    }
+
     public async Task<UserListItemDto> GetUserByIdAsync(long userId, CancellationToken cancellationToken = default)
     {
         var orgId = _currentTenant.OrganizationId;

@@ -31,6 +31,28 @@ public sealed class UsersController : ControllerBase
         return Ok(ApiResponse<IReadOnlyList<UserListItemDto>>.Ok(users));
     }
 
+    [HttpGet("paged")]
+    [ProducesResponseType(typeof(ApiResponse<PagedResult<UserListItemDto>>), StatusCodes.Status200OK)]
+    public async Task<ActionResult<ApiResponse<PagedResult<UserListItemDto>>>> GetPagedUsers(
+        [FromQuery] string? search,
+        [FromQuery] bool? isActive,
+        [FromQuery] int page = 1,
+        [FromQuery] int pageSize = 10,
+        CancellationToken cancellationToken = default)
+    {
+        var result = await _userManager.GetPagedUsersAsync(search, isActive, page, pageSize, cancellationToken);
+        return Ok(ApiResponse<PagedResult<UserListItemDto>>.Ok(result));
+    }
+
+    [HttpGet("lookup")]
+    [ProducesResponseType(typeof(ApiResponse<IReadOnlyList<LookupItemDto>>), StatusCodes.Status200OK)]
+    public async Task<ActionResult<ApiResponse<IReadOnlyList<LookupItemDto>>>> GetLookup(
+        CancellationToken cancellationToken = default)
+    {
+        var items = await _userManager.GetLookupAsync(cancellationToken);
+        return Ok(ApiResponse<IReadOnlyList<LookupItemDto>>.Ok(items));
+    }
+
     /// <summary>
     /// Gets a single user within the authenticated user's organization.
     /// </summary>

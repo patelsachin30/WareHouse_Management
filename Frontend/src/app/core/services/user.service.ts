@@ -3,6 +3,7 @@ import { Injectable, inject } from '@angular/core';
 import { Observable } from 'rxjs';
 import { environment } from '../../../environments/environment';
 import { ApiResponse } from '../models/api-response.model';
+import { LookupItem, PagedResult } from '../models/master.model';
 import {
   CreateUserRequest,
   UpdateUserRequest,
@@ -23,6 +24,24 @@ export class UserService {
       params = params.set('search', search.trim());
     }
     return this.http.get<ApiResponse<UserListItem[]>>(this.baseUrl, { params });
+  }
+
+  getPagedUsers(
+    search?: string,
+    isActive?: boolean | null,
+    page = 1,
+    pageSize = 10
+  ): Observable<ApiResponse<PagedResult<UserListItem>>> {
+    let params = new HttpParams().set('page', String(page)).set('pageSize', String(pageSize));
+    if (search?.trim()) params = params.set('search', search.trim());
+    if (isActive !== null && isActive !== undefined) {
+      params = params.set('isActive', String(isActive));
+    }
+    return this.http.get<ApiResponse<PagedResult<UserListItem>>>(`${this.baseUrl}/paged`, { params });
+  }
+
+  getLookup(): Observable<ApiResponse<LookupItem[]>> {
+    return this.http.get<ApiResponse<LookupItem[]>>(`${this.baseUrl}/lookup`);
   }
 
   createUser(payload: CreateUserRequest): Observable<ApiResponse<UserListItem>> {

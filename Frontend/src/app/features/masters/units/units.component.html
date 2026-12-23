@@ -1,0 +1,104 @@
+<div class="master-page">
+  <header class="page-header">
+    <div>
+      <h1>Unit Master</h1>
+      <p>Manage weight and bag measurement units (KG, QTL, MT, BAG50, etc.)</p>
+    </div>
+    <button mat-flat-button color="primary" (click)="openCreate()">
+      <mat-icon>add</mat-icon> Add Unit
+    </button>
+  </header>
+
+  @if (errorMessage(); as err) { <div class="banner error"><mat-icon>error_outline</mat-icon><span>{{ err }}</span></div> }
+  @if (successMessage(); as msg) { <div class="banner success"><mat-icon>check_circle</mat-icon><span>{{ msg }}</span></div> }
+
+  @if (formMode() !== 'closed') {
+    <mat-card class="form-card" appearance="outlined">
+      <mat-card-header class="form-card-header">
+        <mat-card-title>{{ formMode() === 'create' ? 'Add Unit' : formMode() === 'edit' ? 'Edit Unit' : 'View Unit' }}</mat-card-title>
+        <button mat-icon-button (click)="formMode.set('closed')"><mat-icon>close</mat-icon></button>
+      </mat-card-header>
+      <mat-card-content>
+        <form [formGroup]="form" (ngSubmit)="save()" class="form-grid">
+          <mat-form-field appearance="outline">
+            <mat-label>Unit Code *</mat-label>
+            <input matInput formControlName="unitCode" placeholder="e.g. QTL" />
+          </mat-form-field>
+          <mat-form-field appearance="outline">
+            <mat-label>Unit Name *</mat-label>
+            <input matInput formControlName="unitName" placeholder="e.g. Quintal (100 Kg)" />
+          </mat-form-field>
+          <mat-form-field appearance="outline">
+            <mat-label>Category *</mat-label>
+            <mat-select formControlName="unitCategory">
+              <mat-option value="WEIGHT">WEIGHT</mat-option>
+              <mat-option value="COUNT">COUNT</mat-option>
+              <mat-option value="VOLUME">VOLUME</mat-option>
+            </mat-select>
+          </mat-form-field>
+          <mat-form-field appearance="outline">
+            <mat-label>Base Factor (in KG) *</mat-label>
+            <input matInput type="number" step="0.001" formControlName="baseFactorKg" />
+          </mat-form-field>
+          <mat-form-field appearance="outline">
+            <mat-label>Decimal Places (0-3) *</mat-label>
+            <input matInput type="number" min="0" max="3" formControlName="decimalPlaces" />
+          </mat-form-field>
+          <div class="checkbox-field">
+            <mat-checkbox formControlName="isBaseUnit">Is Base Unit (KG)</mat-checkbox>
+          </div>
+          <div class="form-actions">
+            <button mat-button type="button" (click)="formMode.set('closed')">Close</button>
+            @if (formMode() !== 'view') {
+              <button mat-flat-button color="primary" type="submit" [disabled]="isSaving()">{{ isSaving() ? 'Saving…' : 'Save Unit' }}</button>
+            }
+          </div>
+        </form>
+      </mat-card-content>
+    </mat-card>
+  }
+
+  <div class="toolbar-card">
+    <mat-form-field appearance="outline" class="search-field" subscriptSizing="dynamic">
+      <mat-icon matPrefix>search</mat-icon>
+      <input matInput [(ngModel)]="search" placeholder="Search code or name…" (keyup.enter)="onSearch()" />
+    </mat-form-field>
+    <mat-form-field appearance="outline" class="filter-field" subscriptSizing="dynamic">
+      <mat-label>Status</mat-label>
+      <mat-select [(ngModel)]="statusFilter" (selectionChange)="onSearch()">
+        <mat-option value="">All</mat-option>
+        <mat-option value="true">Active</mat-option>
+        <mat-option value="false">Inactive</mat-option>
+      </mat-select>
+    </mat-form-field>
+    <button mat-stroked-button (click)="onSearch()">Search</button>
+  </div>
+
+  <mat-card class="table-card" appearance="outlined">
+    @if (isLoading()) { <mat-progress-bar mode="indeterminate"></mat-progress-bar> }
+    @if (!isLoading() && items().length === 0) {
+      <div class="empty-state"><mat-icon>straighten</mat-icon><span>No units found.</span></div>
+    } @else {
+      <div class="table-scroll">
+        <table mat-table [dataSource]="items()" class="full-table">
+          <ng-container matColumnDef="unitCode"><th mat-header-cell *matHeaderCellDef>Code</th><td mat-cell *matCellDef="let r"><span class="code-pill">{{ r.unitCode }}</span></td></ng-container>
+          <ng-container matColumnDef="unitName"><th mat-header-cell *matHeaderCellDef>Unit Name</th><td mat-cell *matCellDef="let r"><strong>{{ r.unitName }}</strong></td></ng-container>
+          <ng-container matColumnDef="unitCategory"><th mat-header-cell *matHeaderCellDef>Category</th><td mat-cell *matCellDef="let r">{{ r.unitCategory }}</td></ng-container>
+          <ng-container matColumnDef="baseFactorKg"><th mat-header-cell *matHeaderCellDef>Factor (KG)</th><td mat-cell *matCellDef="let r">{{ r.baseFactorKg | number:'1.3-3' }}</td></ng-container>
+          <ng-container matColumnDef="status"><th mat-header-cell *matHeaderCellDef>Status</th><td mat-cell *matCellDef="let r"><span class="status-badge" [class.active]="r.isActive" [class.inactive]="!r.isActive">{{ r.isActive ? 'Active' : 'Inactive' }}</span></td></ng-container>
+          <ng-container matColumnDef="actions">
+            <th mat-header-cell *matHeaderCellDef>Actions</th>
+            <td mat-cell *matCellDef="let r">
+              <button mat-icon-button (click)="openRecord(r, 'view')" title="View"><mat-icon>visibility</mat-icon></button>
+              <button mat-icon-button (click)="openRecord(r, 'edit')" title="Edit"><mat-icon>edit</mat-icon></button>
+              <button mat-icon-button (click)="toggleStatus(r)" [title]="r.isActive ? 'Deactivate' : 'Activate'"><mat-icon>{{ r.isActive ? 'block' : 'check_circle' }}</mat-icon></button>
+            </td>
+          </ng-container>
+          <tr mat-header-row *matHeaderRowDef="displayedColumns"></tr>
+          <tr mat-row *matRowDef="let row; columns: displayedColumns;"></tr>
+        </table>
+      </div>
+      <mat-paginator [length]="totalCount()" [pageSize]="pageSize" [pageIndex]="page - 1" [pageSizeOptions]="[5, 10, 25]" (page)="onPage($event)"></mat-paginator>
+    }
+  </mat-card>
+</div>

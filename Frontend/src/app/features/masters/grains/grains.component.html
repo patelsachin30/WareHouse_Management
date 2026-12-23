@@ -1,0 +1,89 @@
+<div class="master-page">
+  <header class="page-header">
+    <div>
+      <h1>Grain Master</h1>
+      <p>Configure agricultural commodities, moisture limits, bag weights, and storage rates</p>
+    </div>
+    <button mat-flat-button color="primary" (click)="openCreate()"><mat-icon>add</mat-icon> Add Grain</button>
+  </header>
+
+  @if (errorMessage(); as err) { <div class="banner error"><mat-icon>error_outline</mat-icon><span>{{ err }}</span></div> }
+  @if (successMessage(); as msg) { <div class="banner success"><mat-icon>check_circle</mat-icon><span>{{ msg }}</span></div> }
+
+  @if (formMode() !== 'closed') {
+    <mat-card class="form-card" appearance="outlined">
+      <mat-card-header class="form-card-header">
+        <mat-card-title>{{ formMode() === 'create' ? 'Add Grain Commodity' : formMode() === 'edit' ? 'Edit Grain Commodity' : 'View Grain Commodity' }}</mat-card-title>
+        <button mat-icon-button (click)="formMode.set('closed')"><mat-icon>close</mat-icon></button>
+      </mat-card-header>
+      <mat-card-content>
+        <form [formGroup]="form" (ngSubmit)="save()" class="form-grid">
+          <mat-form-field appearance="outline"><mat-label>Grain Code *</mat-label><input matInput formControlName="grainCode" placeholder="WHT" /></mat-form-field>
+          <mat-form-field appearance="outline"><mat-label>Grain Name *</mat-label><input matInput formControlName="grainName" placeholder="Wheat" /></mat-form-field>
+          <mat-form-field appearance="outline"><mat-label>Variety</mat-label><input matInput formControlName="varietyName" placeholder="Sharbati" /></mat-form-field>
+          <mat-form-field appearance="outline"><mat-label>HSN Code</mat-label><input matInput formControlName="hsnCode" placeholder="1001" /></mat-form-field>
+          <mat-form-field appearance="outline">
+            <mat-label>Default Unit *</mat-label>
+            <mat-select formControlName="defaultUnitId">
+              @for (u of units(); track u.id) { <mat-option [value]="u.id">{{ u.name }} ({{ u.code }})</mat-option> }
+            </mat-select>
+          </mat-form-field>
+          <mat-form-field appearance="outline"><mat-label>Standard Bag Weight (KG) *</mat-label><input matInput type="number" step="0.001" formControlName="standardBagWeight" /></mat-form-field>
+          <mat-form-field appearance="outline"><mat-label>Max Moisture % *</mat-label><input matInput type="number" step="0.01" formControlName="maxAllowedMoisturePct" /></mat-form-field>
+          <mat-form-field appearance="outline"><mat-label>Max Foreign Matter % *</mat-label><input matInput type="number" step="0.01" formControlName="maxForeignMatterPct" /></mat-form-field>
+          <mat-form-field appearance="outline"><mat-label>Max Damaged Grain % *</mat-label><input matInput type="number" step="0.01" formControlName="maxDamagedGrainPct" /></mat-form-field>
+          <mat-form-field appearance="outline"><mat-label>Monthly Storage Rate (₹) *</mat-label><input matInput type="number" step="0.01" formControlName="defaultMonthlyRate" /></mat-form-field>
+          <mat-form-field appearance="outline"><mat-label>GST % *</mat-label><input matInput type="number" step="0.01" formControlName="gstPct" /></mat-form-field>
+          <mat-form-field appearance="outline"><mat-label>Shelf Life (Days) *</mat-label><input matInput type="number" formControlName="shelfLifeDays" /></mat-form-field>
+          <div class="form-actions">
+            <button mat-button type="button" (click)="formMode.set('closed')">Close</button>
+            @if (formMode() !== 'view') { <button mat-flat-button color="primary" type="submit" [disabled]="isSaving()">{{ isSaving() ? 'Saving…' : 'Save Grain' }}</button> }
+          </div>
+        </form>
+      </mat-card-content>
+    </mat-card>
+  }
+
+  <div class="toolbar-card">
+    <mat-form-field appearance="outline" class="search-field" subscriptSizing="dynamic">
+      <mat-icon matPrefix>search</mat-icon>
+      <input matInput [(ngModel)]="search" placeholder="Search grain code, name, or variety…" (keyup.enter)="onSearch()" />
+    </mat-form-field>
+    <mat-form-field appearance="outline" class="filter-field" subscriptSizing="dynamic">
+      <mat-label>Status</mat-label>
+      <mat-select [(ngModel)]="statusFilter" (selectionChange)="onSearch()">
+        <mat-option value="">All</mat-option><mat-option value="true">Active</mat-option><mat-option value="false">Inactive</mat-option>
+      </mat-select>
+    </mat-form-field>
+    <button mat-stroked-button (click)="onSearch()">Search</button>
+  </div>
+
+  <mat-card class="table-card" appearance="outlined">
+    @if (isLoading()) { <mat-progress-bar mode="indeterminate"></mat-progress-bar> }
+    @if (!isLoading() && items().length === 0) {
+      <div class="empty-state"><mat-icon>grain</mat-icon><span>No commodities found.</span></div>
+    } @else {
+      <div class="table-scroll">
+        <table mat-table [dataSource]="items()" class="full-table">
+          <ng-container matColumnDef="grainCode"><th mat-header-cell *matHeaderCellDef>Code</th><td mat-cell *matCellDef="let r"><span class="code-pill">{{ r.grainCode }}</span></td></ng-container>
+          <ng-container matColumnDef="grainName"><th mat-header-cell *matHeaderCellDef>Commodity</th><td mat-cell *matCellDef="let r"><strong>{{ r.grainName }}</strong><div class="sub">{{ r.varietyName || 'Standard' }} · {{ r.defaultUnitCode }}</div></td></ng-container>
+          <ng-container matColumnDef="bagWeight"><th mat-header-cell *matHeaderCellDef>Std Bag</th><td mat-cell *matCellDef="let r">{{ r.standardBagWeight | number:'1.3-3' }} kg</td></ng-container>
+          <ng-container matColumnDef="moisture"><th mat-header-cell *matHeaderCellDef>Max Moisture</th><td mat-cell *matCellDef="let r">{{ r.maxAllowedMoisturePct | number:'1.2-2' }}%</td></ng-container>
+          <ng-container matColumnDef="rate"><th mat-header-cell *matHeaderCellDef>Rate / Month</th><td mat-cell *matCellDef="let r">₹{{ r.defaultMonthlyRate | number:'1.2-2' }}</td></ng-container>
+          <ng-container matColumnDef="status"><th mat-header-cell *matHeaderCellDef>Status</th><td mat-cell *matCellDef="let r"><span class="status-badge" [class.active]="r.isActive" [class.inactive]="!r.isActive">{{ r.isActive ? 'Active' : 'Inactive' }}</span></td></ng-container>
+          <ng-container matColumnDef="actions">
+            <th mat-header-cell *matHeaderCellDef>Actions</th>
+            <td mat-cell *matCellDef="let r">
+              <button mat-icon-button (click)="openRecord(r, 'view')" title="View"><mat-icon>visibility</mat-icon></button>
+              <button mat-icon-button (click)="openRecord(r, 'edit')" title="Edit"><mat-icon>edit</mat-icon></button>
+              <button mat-icon-button (click)="toggleStatus(r)" [title]="r.isActive ? 'Deactivate' : 'Activate'"><mat-icon>{{ r.isActive ? 'block' : 'check_circle' }}</mat-icon></button>
+            </td>
+          </ng-container>
+          <tr mat-header-row *matHeaderRowDef="displayedColumns"></tr>
+          <tr mat-row *matRowDef="let row; columns: displayedColumns;"></tr>
+        </table>
+      </div>
+      <mat-paginator [length]="totalCount()" [pageSize]="pageSize" [pageIndex]="page - 1" [pageSizeOptions]="[5, 10, 25]" (page)="onPage($event)"></mat-paginator>
+    }
+  </mat-card>
+</div>

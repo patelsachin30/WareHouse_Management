@@ -18,6 +18,8 @@ QuestPDF.Settings.License = LicenseType.Community;
 
 // Map PostgreSQL snake_case columns (e.g., organization_id) to C# PascalCase properties (OrganizationId)
 DefaultTypeMap.MatchNamesWithUnderscores = true;
+SqlMapper.AddTypeHandler(new DateOnlyTypeHandler());
+SqlMapper.AddTypeHandler(new NullableDateOnlyTypeHandler());
 
 // Bind configuration sections
 builder.Services.Configure<DatabaseSettings>(builder.Configuration.GetSection(DatabaseSettings.SectionName));
@@ -39,6 +41,12 @@ builder.Services.AddScoped<IAuthManager, AuthManager>();
 builder.Services.AddScoped<IUserManager, UserManager>();
 builder.Services.AddScoped<IRoleManager, RoleManager>();
 builder.Services.AddScoped<IDashboardManager, DashboardManager>();
+builder.Services.AddScoped<IUnitManager, UnitManager>();
+builder.Services.AddScoped<IGrainManager, GrainManager>();
+builder.Services.AddScoped<IWarehouseManager, WarehouseManager>();
+builder.Services.AddScoped<IGodownManager, GodownManager>();
+builder.Services.AddScoped<IStackManager, StackManager>();
+builder.Services.AddScoped<ITraderManager, TraderManager>();
 
 // Register Controllers
 builder.Services.AddControllers();

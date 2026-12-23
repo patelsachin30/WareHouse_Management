@@ -47,12 +47,17 @@ export class MainLayoutComponent implements OnInit {
 
   protected readonly primaryNav: NavItem[] = [
     { label: 'Dashboard', icon: 'dashboard', route: '/dashboard' },
-    { label: 'Users', icon: 'group', route: '/users' },
+    { label: 'Trader Master', icon: 'groups', route: '/masters/traders' },
+    { label: 'Grain Master', icon: 'grain', route: '/masters/grains' },
+    { label: 'Warehouse Master', icon: 'warehouse', route: '/masters/warehouses' },
+    { label: 'Godown Master', icon: 'domain', route: '/masters/godowns' },
+    { label: 'Stack Master', icon: 'view_quilt', route: '/masters/stacks' },
+    { label: 'Unit Master', icon: 'straighten', route: '/masters/units' },
+    { label: 'User Master', icon: 'group', route: '/users' },
     { label: 'Roles & Permissions', icon: 'admin_panel_settings', route: '/roles' }
   ];
 
   protected readonly upcomingNav: NavItem[] = [
-    { label: 'Traders & Grains', icon: 'inventory_2', route: '/masters', badge: 'Soon', disabled: true },
     { label: 'Inward & Weighment', icon: 'scale', route: '/inward', badge: 'Soon', disabled: true },
     { label: 'Lots & Receipts', icon: 'receipt_long', route: '/receipts', badge: 'Soon', disabled: true },
     { label: 'Outward Releases', icon: 'local_shipping', route: '/outward', badge: 'Soon', disabled: true },

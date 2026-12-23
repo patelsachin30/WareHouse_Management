@@ -1,0 +1,111 @@
+<div class="master-page">
+  <header class="page-header">
+    <div><h1>Stack Master</h1><p>Configure physical stack locations inside godowns with bag and weight limits</p></div>
+    <button mat-flat-button color="primary" (click)="openCreate()"><mat-icon>add</mat-icon> Add Stack</button>
+  </header>
+
+  @if (errorMessage(); as err) { <div class="banner error"><mat-icon>error_outline</mat-icon><span>{{ err }}</span></div> }
+  @if (successMessage(); as msg) { <div class="banner success"><mat-icon>check_circle</mat-icon><span>{{ msg }}</span></div> }
+
+  @if (formMode() !== 'closed') {
+    <mat-card class="form-card" appearance="outlined">
+      <mat-card-header class="form-card-header">
+        <mat-card-title>{{ formMode() === 'create' ? 'Add Stack' : formMode() === 'edit' ? 'Edit Stack' : 'View Stack' }}</mat-card-title>
+        <button mat-icon-button (click)="formMode.set('closed')"><mat-icon>close</mat-icon></button>
+      </mat-card-header>
+      <mat-card-content>
+        <form [formGroup]="form" (ngSubmit)="save()" class="form-grid">
+          <mat-form-field appearance="outline">
+            <mat-label>Warehouse *</mat-label>
+            <mat-select formControlName="warehouseId" (selectionChange)="onFormWarehouseChange($event.value)">
+              @for (w of warehouses(); track w.id) { <mat-option [value]="w.id">{{ w.name }} ({{ w.code }})</mat-option> }
+            </mat-select>
+          </mat-form-field>
+          <mat-form-field appearance="outline">
+            <mat-label>Godown *</mat-label>
+            <mat-select formControlName="godownId">
+              @for (g of godownsFormList(); track g.id) { <mat-option [value]="g.id">{{ g.name }} ({{ g.code }})</mat-option> }
+            </mat-select>
+          </mat-form-field>
+          <mat-form-field appearance="outline"><mat-label>Stack Code *</mat-label><input matInput formControlName="stackCode" placeholder="A-S01" /></mat-form-field>
+          <mat-form-field appearance="outline"><mat-label>Stack Name *</mat-label><input matInput formControlName="stackName" /></mat-form-field>
+          <mat-form-field appearance="outline"><mat-label>Row No</mat-label><input matInput formControlName="rowNo" placeholder="R1" /></mat-form-field>
+          <mat-form-field appearance="outline"><mat-label>Column No</mat-label><input matInput formControlName="columnNo" placeholder="C1" /></mat-form-field>
+          <mat-form-field appearance="outline"><mat-label>Max Bags *</mat-label><input matInput type="number" formControlName="maxBags" /></mat-form-field>
+          <mat-form-field appearance="outline"><mat-label>Max Weight *</mat-label><input matInput type="number" step="0.001" formControlName="maxWeight" /></mat-form-field>
+          <mat-form-field appearance="outline">
+            <mat-label>Capacity Unit *</mat-label>
+            <mat-select formControlName="capacityUnitId">
+              @for (u of units(); track u.id) { <mat-option [value]="u.id">{{ u.name }} ({{ u.code }})</mat-option> }
+            </mat-select>
+          </mat-form-field>
+          <mat-form-field appearance="outline">
+            <mat-label>Stack Status *</mat-label>
+            <mat-select formControlName="stackStatus">
+              <mat-option value="EMPTY">EMPTY</mat-option><mat-option value="PARTIAL">PARTIAL</mat-option>
+              <mat-option value="FULL">FULL</mat-option><mat-option value="BLOCKED">BLOCKED</mat-option>
+              <mat-option value="FUMIGATION">FUMIGATION</mat-option>
+            </mat-select>
+          </mat-form-field>
+          <div class="form-actions">
+            <button mat-button type="button" (click)="formMode.set('closed')">Close</button>
+            @if (formMode() !== 'view') { <button mat-flat-button color="primary" type="submit" [disabled]="isSaving()">{{ isSaving() ? 'Saving…' : 'Save Stack' }}</button> }
+          </div>
+        </form>
+      </mat-card-content>
+    </mat-card>
+  }
+
+  <div class="toolbar-card">
+    <mat-form-field appearance="outline" class="search-field" subscriptSizing="dynamic"><mat-icon matPrefix>search</mat-icon><input matInput [(ngModel)]="search" placeholder="Search stack code or name…" (keyup.enter)="onSearch()" /></mat-form-field>
+    <mat-form-field appearance="outline" class="filter-field" subscriptSizing="dynamic">
+      <mat-label>Warehouse</mat-label>
+      <mat-select [(ngModel)]="warehouseFilter" (selectionChange)="onWarehouseFilterChange()">
+        <mat-option [value]="null">All Warehouses</mat-option>
+        @for (w of warehouses(); track w.id) { <mat-option [value]="w.id">{{ w.name }}</mat-option> }
+      </mat-select>
+    </mat-form-field>
+    <mat-form-field appearance="outline" class="filter-field" subscriptSizing="dynamic">
+      <mat-label>Godown</mat-label>
+      <mat-select [(ngModel)]="godownFilter" (selectionChange)="onSearch()">
+        <mat-option [value]="null">All Godowns</mat-option>
+        @for (g of godownsFilterList(); track g.id) { <mat-option [value]="g.id">{{ g.name }}</mat-option> }
+      </mat-select>
+    </mat-form-field>
+    <mat-form-field appearance="outline" class="filter-field" subscriptSizing="dynamic">
+      <mat-label>Status</mat-label>
+      <mat-select [(ngModel)]="statusFilter" (selectionChange)="onSearch()"><mat-option value="">All</mat-option><mat-option value="true">Active</mat-option><mat-option value="false">Inactive</mat-option></mat-select>
+    </mat-form-field>
+    <button mat-stroked-button (click)="onSearch()">Search</button>
+  </div>
+
+  <mat-card class="table-card" appearance="outlined">
+    @if (isLoading()) { <mat-progress-bar mode="indeterminate"></mat-progress-bar> }
+    @if (!isLoading() && items().length === 0) {
+      <div class="empty-state"><mat-icon>view_quilt</mat-icon><span>No stacks found.</span></div>
+    } @else {
+      <div class="table-scroll">
+        <table mat-table [dataSource]="items()" class="full-table">
+          <ng-container matColumnDef="stackCode"><th mat-header-cell *matHeaderCellDef>Code</th><td mat-cell *matCellDef="let r"><span class="code-pill">{{ r.stackCode }}</span></td></ng-container>
+          <ng-container matColumnDef="stackName"><th mat-header-cell *matHeaderCellDef>Stack</th><td mat-cell *matCellDef="let r"><strong>{{ r.stackName }}</strong><div class="sub">{{ r.rowNo || '-' }} / {{ r.columnNo || '-' }}</div></td></ng-container>
+          <ng-container matColumnDef="location"><th mat-header-cell *matHeaderCellDef>Warehouse / Godown</th><td mat-cell *matCellDef="let r"><div>{{ r.warehouseName }}</div><div class="sub">{{ r.godownName }}</div></td></ng-container>
+          <ng-container matColumnDef="bags"><th mat-header-cell *matHeaderCellDef>Bags</th><td mat-cell *matCellDef="let r">{{ r.currentBags }} / {{ r.maxBags }}</td></ng-container>
+          <ng-container matColumnDef="weight"><th mat-header-cell *matHeaderCellDef>Weight</th><td mat-cell *matCellDef="let r">{{ r.currentWeight | number:'1.3-3' }} / {{ r.maxWeight | number:'1.3-3' }} {{ r.capacityUnitCode }}</td></ng-container>
+          <ng-container matColumnDef="stackStatus"><th mat-header-cell *matHeaderCellDef>Occupancy</th><td mat-cell *matCellDef="let r"><span class="status-badge warn">{{ r.stackStatus }}</span></td></ng-container>
+          <ng-container matColumnDef="status"><th mat-header-cell *matHeaderCellDef>Status</th><td mat-cell *matCellDef="let r"><span class="status-badge" [class.active]="r.isActive" [class.inactive]="!r.isActive">{{ r.isActive ? 'Active' : 'Inactive' }}</span></td></ng-container>
+          <ng-container matColumnDef="actions">
+            <th mat-header-cell *matHeaderCellDef>Actions</th>
+            <td mat-cell *matCellDef="let r">
+              <button mat-icon-button (click)="openRecord(r, 'view')" title="View"><mat-icon>visibility</mat-icon></button>
+              <button mat-icon-button (click)="openRecord(r, 'edit')" title="Edit"><mat-icon>edit</mat-icon></button>
+              <button mat-icon-button (click)="toggleStatus(r)" [title]="r.isActive ? 'Deactivate' : 'Activate'"><mat-icon>{{ r.isActive ? 'block' : 'check_circle' }}</mat-icon></button>
+            </td>
+          </ng-container>
+          <tr mat-header-row *matHeaderRowDef="displayedColumns"></tr>
+          <tr mat-row *matRowDef="let row; columns: displayedColumns;"></tr>
+        </table>
+      </div>
+      <mat-paginator [length]="totalCount()" [pageSize]="pageSize" [pageIndex]="page - 1" [pageSizeOptions]="[5, 10, 25]" (page)="onPage($event)"></mat-paginator>
+    }
+  </mat-card>
+</div>

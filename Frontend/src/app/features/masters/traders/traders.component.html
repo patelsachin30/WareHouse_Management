@@ -1,0 +1,106 @@
+<div class="master-page">
+  <header class="page-header">
+    <div><h1>Trader Master</h1><p>Manage depositors, farmers, FPOs, millers, KYC details, and credit limits</p></div>
+    <button mat-flat-button color="primary" (click)="openCreate()"><mat-icon>person_add</mat-icon> Add Trader</button>
+  </header>
+
+  @if (errorMessage(); as err) { <div class="banner error"><mat-icon>error_outline</mat-icon><span>{{ err }}</span></div> }
+  @if (successMessage(); as msg) { <div class="banner success"><mat-icon>check_circle</mat-icon><span>{{ msg }}</span></div> }
+
+  @if (formMode() !== 'closed') {
+    <mat-card class="form-card" appearance="outlined">
+      <mat-card-header class="form-card-header">
+        <mat-card-title>{{ formMode() === 'create' ? 'Add Trader' : formMode() === 'edit' ? 'Edit Trader' : 'View Trader' }}</mat-card-title>
+        <button mat-icon-button (click)="formMode.set('closed')"><mat-icon>close</mat-icon></button>
+      </mat-card-header>
+      <mat-card-content>
+        <form [formGroup]="form" (ngSubmit)="save()" class="form-grid">
+          <mat-form-field appearance="outline"><mat-label>Trader Code *</mat-label><input matInput formControlName="traderCode" placeholder="TRD-001" /></mat-form-field>
+          <mat-form-field appearance="outline">
+            <mat-label>Trader Type *</mat-label>
+            <mat-select formControlName="traderType">
+              <mat-option value="TRADER">TRADER</mat-option><mat-option value="FARMER">FARMER</mat-option>
+              <mat-option value="FPO">FPO</mat-option><mat-option value="MILLER">MILLER</mat-option>
+              <mat-option value="CORPORATE">CORPORATE</mat-option>
+            </mat-select>
+          </mat-form-field>
+          <mat-form-field appearance="outline" class="col-span-2"><mat-label>Business Name *</mat-label><input matInput formControlName="businessName" /></mat-form-field>
+          <mat-form-field appearance="outline"><mat-label>Contact Person *</mat-label><input matInput formControlName="contactPerson" /></mat-form-field>
+          <mat-form-field appearance="outline"><mat-label>Mobile No *</mat-label><input matInput formControlName="mobileNo" /></mat-form-field>
+          <mat-form-field appearance="outline"><mat-label>Email</mat-label><input matInput type="email" formControlName="email" /></mat-form-field>
+          <mat-form-field appearance="outline"><mat-label>GSTIN</mat-label><input matInput formControlName="gstin" /></mat-form-field>
+          <mat-form-field appearance="outline"><mat-label>PAN</mat-label><input matInput formControlName="pan" /></mat-form-field>
+          <mat-form-field appearance="outline"><mat-label>Mandi License No</mat-label><input matInput formControlName="mandiLicenseNo" /></mat-form-field>
+          <mat-form-field appearance="outline"><mat-label>Aadhaar Last 4 Digits</mat-label><input matInput maxlength="4" formControlName="aadhaarLast4" /></mat-form-field>
+          <mat-form-field appearance="outline">
+            <mat-label>KYC Status *</mat-label>
+            <mat-select formControlName="kycStatus">
+              <mat-option value="PENDING">PENDING</mat-option><mat-option value="VERIFIED">VERIFIED</mat-option><mat-option value="REJECTED">REJECTED</mat-option>
+            </mat-select>
+          </mat-form-field>
+          <mat-form-field appearance="outline" class="col-span-2"><mat-label>Address *</mat-label><input matInput formControlName="addressLine1" /></mat-form-field>
+          <mat-form-field appearance="outline"><mat-label>City *</mat-label><input matInput formControlName="city" /></mat-form-field>
+          <mat-form-field appearance="outline"><mat-label>District</mat-label><input matInput formControlName="district" /></mat-form-field>
+          <mat-form-field appearance="outline"><mat-label>State *</mat-label><input matInput formControlName="state" /></mat-form-field>
+          <mat-form-field appearance="outline"><mat-label>Pincode *</mat-label><input matInput formControlName="pincode" /></mat-form-field>
+          <mat-form-field appearance="outline"><mat-label>Bank Name</mat-label><input matInput formControlName="bankName" /></mat-form-field>
+          <mat-form-field appearance="outline"><mat-label>Account No</mat-label><input matInput formControlName="bankAccountNo" /></mat-form-field>
+          <mat-form-field appearance="outline"><mat-label>IFSC Code</mat-label><input matInput formControlName="bankIfsc" /></mat-form-field>
+          <mat-form-field appearance="outline"><mat-label>Credit Limit (₹) *</mat-label><input matInput type="number" step="0.01" formControlName="creditLimit" /></mat-form-field>
+          <mat-form-field appearance="outline"><mat-label>Opening Balance (₹)</mat-label><input matInput type="number" step="0.01" formControlName="openingBalance" /></mat-form-field>
+          <div class="form-actions">
+            <button mat-button type="button" (click)="formMode.set('closed')">Close</button>
+            @if (formMode() !== 'view') { <button mat-flat-button color="primary" type="submit" [disabled]="isSaving()">{{ isSaving() ? 'Saving…' : 'Save Trader' }}</button> }
+          </div>
+        </form>
+      </mat-card-content>
+    </mat-card>
+  }
+
+  <div class="toolbar-card">
+    <mat-form-field appearance="outline" class="search-field" subscriptSizing="dynamic"><mat-icon matPrefix>search</mat-icon><input matInput [(ngModel)]="search" placeholder="Search code, business, mobile, or GSTIN…" (keyup.enter)="onSearch()" /></mat-form-field>
+    <mat-form-field appearance="outline" class="filter-field" subscriptSizing="dynamic">
+      <mat-label>Type</mat-label>
+      <mat-select [(ngModel)]="traderTypeFilter" (selectionChange)="onSearch()">
+        <mat-option value="">All Types</mat-option><mat-option value="TRADER">TRADER</mat-option>
+        <mat-option value="FARMER">FARMER</mat-option><mat-option value="FPO">FPO</mat-option>
+        <mat-option value="MILLER">MILLER</mat-option><mat-option value="CORPORATE">CORPORATE</mat-option>
+      </mat-select>
+    </mat-form-field>
+    <mat-form-field appearance="outline" class="filter-field" subscriptSizing="dynamic">
+      <mat-label>Status</mat-label>
+      <mat-select [(ngModel)]="statusFilter" (selectionChange)="onSearch()"><mat-option value="">All</mat-option><mat-option value="true">Active</mat-option><mat-option value="false">Inactive</mat-option></mat-select>
+    </mat-form-field>
+    <button mat-stroked-button (click)="onSearch()">Search</button>
+  </div>
+
+  <mat-card class="table-card" appearance="outlined">
+    @if (isLoading()) { <mat-progress-bar mode="indeterminate"></mat-progress-bar> }
+    @if (!isLoading() && items().length === 0) {
+      <div class="empty-state"><mat-icon>groups</mat-icon><span>No traders found.</span></div>
+    } @else {
+      <div class="table-scroll">
+        <table mat-table [dataSource]="items()" class="full-table">
+          <ng-container matColumnDef="traderCode"><th mat-header-cell *matHeaderCellDef>Code</th><td mat-cell *matCellDef="let r"><span class="code-pill">{{ r.traderCode }}</span></td></ng-container>
+          <ng-container matColumnDef="businessName"><th mat-header-cell *matHeaderCellDef>Business</th><td mat-cell *matCellDef="let r"><strong>{{ r.businessName }}</strong><div class="sub">{{ r.traderType }} · {{ r.city }}</div></td></ng-container>
+          <ng-container matColumnDef="contact"><th mat-header-cell *matHeaderCellDef>Contact</th><td mat-cell *matCellDef="let r"><div>{{ r.contactPerson }}</div><div class="sub">{{ r.mobileNo }}</div></td></ng-container>
+          <ng-container matColumnDef="gstin"><th mat-header-cell *matHeaderCellDef>GSTIN</th><td mat-cell *matCellDef="let r">{{ r.gstin || '—' }}</td></ng-container>
+          <ng-container matColumnDef="balance"><th mat-header-cell *matHeaderCellDef>Balance</th><td mat-cell *matCellDef="let r">₹{{ r.currentBalance | number:'1.2-2' }}</td></ng-container>
+          <ng-container matColumnDef="kycStatus"><th mat-header-cell *matHeaderCellDef>KYC</th><td mat-cell *matCellDef="let r"><span class="status-badge" [class.active]="r.kycStatus === 'VERIFIED'" [class.warn]="r.kycStatus === 'PENDING'" [class.inactive]="r.kycStatus === 'REJECTED'">{{ r.kycStatus }}</span></td></ng-container>
+          <ng-container matColumnDef="status"><th mat-header-cell *matHeaderCellDef>Status</th><td mat-cell *matCellDef="let r"><span class="status-badge" [class.active]="r.isActive" [class.inactive]="!r.isActive">{{ r.isActive ? 'Active' : 'Inactive' }}</span></td></ng-container>
+          <ng-container matColumnDef="actions">
+            <th mat-header-cell *matHeaderCellDef>Actions</th>
+            <td mat-cell *matCellDef="let r">
+              <button mat-icon-button (click)="openRecord(r, 'view')" title="View"><mat-icon>visibility</mat-icon></button>
+              <button mat-icon-button (click)="openRecord(r, 'edit')" title="Edit"><mat-icon>edit</mat-icon></button>
+              <button mat-icon-button (click)="toggleStatus(r)" [title]="r.isActive ? 'Deactivate' : 'Activate'"><mat-icon>{{ r.isActive ? 'block' : 'check_circle' }}</mat-icon></button>
+            </td>
+          </ng-container>
+          <tr mat-header-row *matHeaderRowDef="displayedColumns"></tr>
+          <tr mat-row *matRowDef="let row; columns: displayedColumns;"></tr>
+        </table>
+      </div>
+      <mat-paginator [length]="totalCount()" [pageSize]="pageSize" [pageIndex]="page - 1" [pageSizeOptions]="[5, 10, 25]" (page)="onPage($event)"></mat-paginator>
+    }
+  </mat-card>
+</div>

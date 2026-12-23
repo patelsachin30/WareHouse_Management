@@ -29,6 +29,36 @@ export const routes: Routes = [
           import('./features/dashboard/dashboard.component').then((m) => m.DashboardComponent)
       },
       {
+        path: 'masters/traders',
+        loadComponent: () =>
+          import('./features/masters/traders/traders.component').then((m) => m.TradersComponent)
+      },
+      {
+        path: 'masters/grains',
+        loadComponent: () =>
+          import('./features/masters/grains/grains.component').then((m) => m.GrainsComponent)
+      },
+      {
+        path: 'masters/warehouses',
+        loadComponent: () =>
+          import('./features/masters/warehouses/warehouses.component').then((m) => m.WarehousesComponent)
+      },
+      {
+        path: 'masters/godowns',
+        loadComponent: () =>
+          import('./features/masters/godowns/godowns.component').then((m) => m.GodownsComponent)
+      },
+      {
+        path: 'masters/stacks',
+        loadComponent: () =>
+          import('./features/masters/stacks/stacks.component').then((m) => m.StacksComponent)
+      },
+      {
+        path: 'masters/units',
+        loadComponent: () =>
+          import('./features/masters/units/units.component').then((m) => m.UnitsComponent)
+      },
+      {
         path: 'users',
         loadComponent: () =>
           import('./features/users/users.component').then((m) => m.UsersComponent)

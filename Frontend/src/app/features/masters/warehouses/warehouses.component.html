@@ -1,0 +1,88 @@
+<div class="master-page">
+  <header class="page-header">
+    <div><h1>Warehouse Master</h1><p>Manage physical warehouse depots, WDRA licenses, and total storage capacity</p></div>
+    <button mat-flat-button color="primary" (click)="openCreate()"><mat-icon>add</mat-icon> Add Warehouse</button>
+  </header>
+
+  @if (errorMessage(); as err) { <div class="banner error"><mat-icon>error_outline</mat-icon><span>{{ err }}</span></div> }
+  @if (successMessage(); as msg) { <div class="banner success"><mat-icon>check_circle</mat-icon><span>{{ msg }}</span></div> }
+
+  @if (formMode() !== 'closed') {
+    <mat-card class="form-card" appearance="outlined">
+      <mat-card-header class="form-card-header">
+        <mat-card-title>{{ formMode() === 'create' ? 'Add Warehouse' : formMode() === 'edit' ? 'Edit Warehouse' : 'View Warehouse' }}</mat-card-title>
+        <button mat-icon-button (click)="formMode.set('closed')"><mat-icon>close</mat-icon></button>
+      </mat-card-header>
+      <mat-card-content>
+        <form [formGroup]="form" (ngSubmit)="save()" class="form-grid">
+          <mat-form-field appearance="outline"><mat-label>Warehouse Code *</mat-label><input matInput formControlName="warehouseCode" /></mat-form-field>
+          <mat-form-field appearance="outline"><mat-label>Warehouse Name *</mat-label><input matInput formControlName="warehouseName" /></mat-form-field>
+          <mat-form-field appearance="outline"><mat-label>WDRA Reg No</mat-label><input matInput formControlName="wdraRegNo" /></mat-form-field>
+          <mat-form-field appearance="outline"><mat-label>License Valid Till</mat-label><input matInput type="date" formControlName="licenseValidTill" /></mat-form-field>
+          <mat-form-field appearance="outline">
+            <mat-label>Warehouse Manager</mat-label>
+            <mat-select formControlName="managerUserId">
+              <mat-option [value]="null">— None —</mat-option>
+              @for (u of users(); track u.id) { <mat-option [value]="u.id">{{ u.name }}</mat-option> }
+            </mat-select>
+          </mat-form-field>
+          <mat-form-field appearance="outline"><mat-label>Contact Phone</mat-label><input matInput formControlName="contactPhone" /></mat-form-field>
+          <mat-form-field appearance="outline" class="col-span-2"><mat-label>Address Line 1 *</mat-label><input matInput formControlName="addressLine1" /></mat-form-field>
+          <mat-form-field appearance="outline"><mat-label>City *</mat-label><input matInput formControlName="city" /></mat-form-field>
+          <mat-form-field appearance="outline"><mat-label>District</mat-label><input matInput formControlName="district" /></mat-form-field>
+          <mat-form-field appearance="outline"><mat-label>State *</mat-label><input matInput formControlName="state" /></mat-form-field>
+          <mat-form-field appearance="outline"><mat-label>Pincode *</mat-label><input matInput formControlName="pincode" /></mat-form-field>
+          <mat-form-field appearance="outline"><mat-label>Total Capacity *</mat-label><input matInput type="number" step="0.001" formControlName="totalCapacity" /></mat-form-field>
+          <mat-form-field appearance="outline">
+            <mat-label>Capacity Unit *</mat-label>
+            <mat-select formControlName="capacityUnitId">
+              @for (u of units(); track u.id) { <mat-option [value]="u.id">{{ u.name }} ({{ u.code }})</mat-option> }
+            </mat-select>
+          </mat-form-field>
+          <div class="form-actions">
+            <button mat-button type="button" (click)="formMode.set('closed')">Close</button>
+            @if (formMode() !== 'view') { <button mat-flat-button color="primary" type="submit" [disabled]="isSaving()">{{ isSaving() ? 'Saving…' : 'Save Warehouse' }}</button> }
+          </div>
+        </form>
+      </mat-card-content>
+    </mat-card>
+  }
+
+  <div class="toolbar-card">
+    <mat-form-field appearance="outline" class="search-field" subscriptSizing="dynamic"><mat-icon matPrefix>search</mat-icon><input matInput [(ngModel)]="search" placeholder="Search code, name, or city…" (keyup.enter)="onSearch()" /></mat-form-field>
+    <mat-form-field appearance="outline" class="filter-field" subscriptSizing="dynamic">
+      <mat-label>Status</mat-label>
+      <mat-select [(ngModel)]="statusFilter" (selectionChange)="onSearch()"><mat-option value="">All</mat-option><mat-option value="true">Active</mat-option><mat-option value="false">Inactive</mat-option></mat-select>
+    </mat-form-field>
+    <button mat-stroked-button (click)="onSearch()">Search</button>
+  </div>
+
+  <mat-card class="table-card" appearance="outlined">
+    @if (isLoading()) { <mat-progress-bar mode="indeterminate"></mat-progress-bar> }
+    @if (!isLoading() && items().length === 0) {
+      <div class="empty-state"><mat-icon>warehouse</mat-icon><span>No warehouses found.</span></div>
+    } @else {
+      <div class="table-scroll">
+        <table mat-table [dataSource]="items()" class="full-table">
+          <ng-container matColumnDef="warehouseCode"><th mat-header-cell *matHeaderCellDef>Code</th><td mat-cell *matCellDef="let r"><span class="code-pill">{{ r.warehouseCode }}</span></td></ng-container>
+          <ng-container matColumnDef="warehouseName"><th mat-header-cell *matHeaderCellDef>Warehouse</th><td mat-cell *matCellDef="let r"><strong>{{ r.warehouseName }}</strong><div class="sub">{{ r.wdraRegNo || 'No WDRA No.' }}</div></td></ng-container>
+          <ng-container matColumnDef="location"><th mat-header-cell *matHeaderCellDef>Location</th><td mat-cell *matCellDef="let r">{{ r.city }}, {{ r.state }}</td></ng-container>
+          <ng-container matColumnDef="capacity"><th mat-header-cell *matHeaderCellDef>Capacity</th><td mat-cell *matCellDef="let r">{{ r.totalCapacity | number:'1.3-3' }} {{ r.capacityUnitCode }}</td></ng-container>
+          <ng-container matColumnDef="godownCount"><th mat-header-cell *matHeaderCellDef>Godowns</th><td mat-cell *matCellDef="let r">{{ r.godownCount }}</td></ng-container>
+          <ng-container matColumnDef="status"><th mat-header-cell *matHeaderCellDef>Status</th><td mat-cell *matCellDef="let r"><span class="status-badge" [class.active]="r.isActive" [class.inactive]="!r.isActive">{{ r.isActive ? 'Active' : 'Inactive' }}</span></td></ng-container>
+          <ng-container matColumnDef="actions">
+            <th mat-header-cell *matHeaderCellDef>Actions</th>
+            <td mat-cell *matCellDef="let r">
+              <button mat-icon-button (click)="openRecord(r, 'view')" title="View"><mat-icon>visibility</mat-icon></button>
+              <button mat-icon-button (click)="openRecord(r, 'edit')" title="Edit"><mat-icon>edit</mat-icon></button>
+              <button mat-icon-button (click)="toggleStatus(r)" [title]="r.isActive ? 'Deactivate' : 'Activate'"><mat-icon>{{ r.isActive ? 'block' : 'check_circle' }}</mat-icon></button>
+            </td>
+          </ng-container>
+          <tr mat-header-row *matHeaderRowDef="displayedColumns"></tr>
+          <tr mat-row *matRowDef="let row; columns: displayedColumns;"></tr>
+        </table>
+      </div>
+      <mat-paginator [length]="totalCount()" [pageSize]="pageSize" [pageIndex]="page - 1" [pageSizeOptions]="[5, 10, 25]" (page)="onPage($event)"></mat-paginator>
+    }
+  </mat-card>
+</div>
