@@ -18,6 +18,22 @@ export const routes: Routes = [
       )
   },
   {
+    path: 'verify/receipt/:token',
+    data: { docType: 'receipt' },
+    loadComponent: () =>
+      import('./features/verify/verify-document.component').then(
+        (m) => m.VerifyDocumentComponent
+      )
+  },
+  {
+    path: 'verify/gatepass/:token',
+    data: { docType: 'gatepass' },
+    loadComponent: () =>
+      import('./features/verify/verify-document.component').then(
+        (m) => m.VerifyDocumentComponent
+      )
+  },
+  {
     path: '',
     canActivate: [authGuard],
     loadComponent: () =>
@@ -73,6 +89,12 @@ export const routes: Routes = [
         canActivate: [permissionGuard('MASTERS', 'canView')],
         loadComponent: () =>
           import('./features/masters/units/units.component').then((m) => m.UnitsComponent)
+      },
+      {
+        path: 'settings/branding',
+        canActivate: [permissionGuard('MASTERS', 'canView')],
+        loadComponent: () =>
+          import('./features/settings/branding.component').then((m) => m.BrandingComponent)
       },
       {
         path: 'inward',

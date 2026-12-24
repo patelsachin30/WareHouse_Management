@@ -16,7 +16,7 @@ public static class OutwardPdfGenerator
     private const string MutedText = "#475569";
     private const string DarkText = "#0F172A";
 
-    public static byte[] GenerateOutwardNote(OutwardDto outward)
+    public static byte[] GenerateOutwardNote(OutwardDto outward, OrganizationBrandingAssets? branding = null)
     {
         return Document.Create(container =>
         {
@@ -30,6 +30,10 @@ public static class OutwardPdfGenerator
                 {
                     col.Item().Row(row =>
                     {
+                        if (branding?.LogoBytes is { Length: > 0 } logoBytes)
+                        {
+                            row.ConstantItem(50).Height(50).PaddingRight(10).Image(logoBytes).FitArea();
+                        }
                         row.RelativeItem().Column(info =>
                         {
                             info.Item().Text(outward.WarehouseName).FontSize(16).Bold().FontColor(BrandGreen);
@@ -117,11 +121,17 @@ public static class OutwardPdfGenerator
                         table.Cell().Background("#F0FDF4").BorderTop(1).BorderColor(BrandGreen).Padding(6).AlignRight().Text(outward.TotalNetWeight.ToString("N3")).Bold().FontColor(BrandGreen);
                     });
 
-                    col.Item().PaddingTop(40).Row(row =>
+                    col.Item().PaddingTop(32).Row(row =>
                     {
-                        row.RelativeItem().Column(s => { s.Item().LineHorizontal(0.8f).LineColor(DarkText); s.Item().PaddingTop(4).Text("Received By (Trader / Driver)").FontSize(8.5f); });
+                        row.RelativeItem().AlignBottom().Column(s => { s.Item().Height(32); s.Item().LineHorizontal(0.8f).LineColor(DarkText); s.Item().PaddingTop(4).Text("Received By (Trader / Driver)").FontSize(8.5f); });
                         row.ConstantItem(60);
-                        row.RelativeItem().Column(s => { s.Item().LineHorizontal(0.8f).LineColor(DarkText); s.Item().PaddingTop(4).Text("Authorized Warehouse Officer").FontSize(8.5f); });
+                        row.RelativeItem().AlignBottom().Column(s =>
+                        {
+                            if (branding?.SignatureBytes is { Length: > 0 } sigBytes) s.Item().Height(32).AlignCenter().Image(sigBytes).FitArea();
+                            else s.Item().Height(32);
+                            s.Item().LineHorizontal(0.8f).LineColor(DarkText);
+                            s.Item().PaddingTop(4).Text("Authorized Warehouse Officer").FontSize(8.5f);
+                        });
                     });
                 });
 
@@ -131,7 +141,7 @@ public static class OutwardPdfGenerator
         }).GeneratePdf();
     }
 
-    public static byte[] GenerateGatePass(GatePassDto pass, OutwardDto outward)
+    public static byte[] GenerateGatePass(GatePassDto pass, OutwardDto outward, OrganizationBrandingAssets? branding = null)
     {
         return Document.Create(container =>
         {
@@ -145,6 +155,10 @@ public static class OutwardPdfGenerator
                 {
                     col.Item().Row(row =>
                     {
+                        if (branding?.LogoBytes is { Length: > 0 } logoBytes)
+                        {
+                            row.ConstantItem(52).Height(52).PaddingRight(10).Image(logoBytes).FitArea();
+                        }
                         row.RelativeItem().Column(info =>
                         {
                             info.Item().Text(pass.WarehouseName).FontSize(16).Bold().FontColor(BrandAmber);
@@ -178,15 +192,33 @@ public static class OutwardPdfGenerator
                         box.Item().PaddingTop(4).Text(t => { t.Span("Security Guard: ").SemiBold(); t.Span(pass.SecurityGuardName ?? "On-Duty Security"); });
                     });
 
-                    col.Item().PaddingTop(14).Text($"Lots Cleared: {string.Join(", ", outward.Details.Select(d => $"{d.LotNo} ({d.StackCode}: {d.RequestedWeight:0.000} {pass.UnitCode})"))}").FontSize(9).FontColor(MutedText);
-
-                    col.Item().PaddingTop(48).Row(row =>
+                    col.Item().PaddingTop(14).Row(qrRow =>
                     {
-                        row.RelativeItem().Column(s => { s.Item().LineHorizontal(0.8f).LineColor(DarkText); s.Item().PaddingTop(4).Text("Driver Signature").FontSize(8.5f); });
+                        qrRow.RelativeItem().AlignMiddle().Text($"Lots Cleared: {string.Join(", ", outward.Details.Select(d => $"{d.LotNo} ({d.StackCode}: {d.RequestedWeight:0.000} {pass.UnitCode})"))}").FontSize(9).FontColor(MutedText);
+                        if (branding?.QrCodeBytes is { Length: > 0 } qrBytes)
+                        {
+                            qrRow.ConstantItem(16);
+                            qrRow.ConstantItem(84).AlignCenter().Column(qrCol =>
+                            {
+                                qrCol.Item().AlignCenter().Width(70).Height(70).Border(0.5f).BorderColor(BorderGray).Padding(2).Image(qrBytes);
+                                qrCol.Item().PaddingTop(2).AlignCenter().Text("Scan to verify").FontSize(6.5f).SemiBold().FontColor(BrandAmber);
+                            });
+                        }
+                    });
+
+                    col.Item().PaddingTop(36).Row(row =>
+                    {
+                        row.RelativeItem().AlignBottom().Column(s => { s.Item().Height(32); s.Item().LineHorizontal(0.8f).LineColor(DarkText); s.Item().PaddingTop(4).Text("Driver Signature").FontSize(8.5f); });
                         row.ConstantItem(40);
-                        row.RelativeItem().Column(s => { s.Item().LineHorizontal(0.8f).LineColor(DarkText); s.Item().PaddingTop(4).Text("Security Officer").FontSize(8.5f); });
+                        row.RelativeItem().AlignBottom().Column(s => { s.Item().Height(32); s.Item().LineHorizontal(0.8f).LineColor(DarkText); s.Item().PaddingTop(4).Text("Security Officer").FontSize(8.5f); });
                         row.ConstantItem(40);
-                        row.RelativeItem().Column(s => { s.Item().LineHorizontal(0.8f).LineColor(DarkText); s.Item().PaddingTop(4).Text("Warehouse Manager").FontSize(8.5f); });
+                        row.RelativeItem().AlignBottom().Column(s =>
+                        {
+                            if (branding?.SignatureBytes is { Length: > 0 } sigBytes) s.Item().Height(32).AlignCenter().Image(sigBytes).FitArea();
+                            else s.Item().Height(32);
+                            s.Item().LineHorizontal(0.8f).LineColor(DarkText);
+                            s.Item().PaddingTop(4).Text("Warehouse Manager").FontSize(8.5f);
+                        });
                     });
                 });
 

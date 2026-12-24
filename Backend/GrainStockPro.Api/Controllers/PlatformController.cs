@@ -63,6 +63,14 @@ public sealed class PlatformController : ControllerBase
             await _manager.UpdateOrganizationAsync(id, request, ct),
             "Organization details updated successfully."));
 
+    [HttpPost("organizations/{id:long}/renew")]
+    public async Task<ActionResult<ApiResponse<PlatformOrganizationDto>>> Renew(long id, CancellationToken ct = default)
+    {
+        var org = await _manager.RenewOrganizationAsync(id, ct);
+        return Ok(ApiResponse<PlatformOrganizationDto>.Ok(
+            org, $"Organization '{org.OrganizationCode}' renewed till {org.SubscriptionExpiresOn:dd MMM yyyy}."));
+    }
+
     [HttpPost("organizations/{id:long}/reset-admin-password")]
     public async Task<ActionResult<ApiResponse<object>>> ResetAdminPassword(
         long id, [FromBody] ResetOrgAdminPasswordRequestDto request, CancellationToken ct = default)
@@ -90,4 +98,14 @@ public sealed class PlatformController : ControllerBase
         => Ok(ApiResponse<SubscriptionPlanDto>.Ok(
             await _manager.UpdatePlanAsync(planId, request, ct),
             "Subscription plan updated successfully."));
+
+    [HttpGet("audit-logs")]
+    public async Task<ActionResult<ApiResponse<PagedResult<PlatformAuditLogDto>>>> GetAuditLogs(
+        [FromQuery] string? actionType,
+        [FromQuery] string? search,
+        [FromQuery] int page = 1,
+        [FromQuery] int pageSize = 20,
+        CancellationToken ct = default)
+        => Ok(ApiResponse<PagedResult<PlatformAuditLogDto>>.Ok(
+            await _manager.GetAuditLogsAsync(actionType, search, page, pageSize, ct)));
 }

@@ -572,7 +572,8 @@ public sealed class BillingManager : IBillingManager
     public async Task<(byte[] PdfBytes, string FileName)> GeneratePaymentReceiptPdfAsync(long paymentId, CancellationToken ct = default)
     {
         var payment = await GetPaymentByIdAsync(paymentId, ct);
-        var bytes = PaymentReceiptPdfGenerator.Generate(payment);
+        var branding = await OrganizationBrandingLoader.LoadForPdfAsync(_dbHelper, _tenant.OrganizationId, null, ct);
+        var bytes = PaymentReceiptPdfGenerator.Generate(payment, branding);
         await WriteBillingAuditAsync(_tenant.OrganizationId, "PAYMENT", paymentId, "PDF_GENERATED",
             $"Payment receipt PDF generated for {payment.PaymentNo}", payment.PaymentAmount, _tenant.UserId, null, ct);
         return (bytes, $"{payment.PaymentNo}.pdf");

@@ -1,0 +1,65 @@
+<div class="verify-shell">
+  <mat-card class="verify-card" appearance="outlined">
+    <div class="brand-header">
+      <mat-icon>verified_user</mat-icon>
+      <div>
+        <div class="brand-name">GrainStock Pro</div>
+        <div class="brand-sub">Official Document QR Verification</div>
+      </div>
+    </div>
+
+    @if (isLoading()) {
+      <div class="center-box">
+        <mat-spinner diameter="36"></mat-spinner>
+        <p>Verifying document authenticity…</p>
+      </div>
+    } @else if (errorMessage(); as err) {
+      <div class="status-banner invalid">
+        <mat-icon>cancel</mat-icon>
+        <div>
+          <strong>INVALID / NOT FOUND</strong>
+          <div>{{ err }}</div>
+        </div>
+      </div>
+    } @else if (docType() === 'receipt' && receipt(); as r) {
+      <div class="status-banner" [class.valid]="!r.isCancelled && r.status !== 'PLEDGED'" [class.pledged]="!r.isCancelled && r.status === 'PLEDGED'" [class.invalid]="r.isCancelled">
+        <mat-icon>{{ r.isCancelled ? 'cancel' : r.status === 'PLEDGED' ? 'lock' : 'check_circle' }}</mat-icon>
+        <div>
+          <strong>{{ r.isCancelled ? 'CANCELLED RECEIPT' : r.status === 'PLEDGED' ? 'AUTHENTIC — PLEDGED' : 'AUTHENTIC — ' + r.status }}</strong>
+          <div>{{ r.isCancelled ? (r.cancellationReason || 'This receipt has been cancelled.') : 'Verified directly from GrainStock Pro records.' }}</div>
+        </div>
+      </div>
+
+      <div class="details-list">
+        <div class="row"><span>Receipt Number</span><strong>{{ r.receiptNo }}</strong></div>
+        <div class="row"><span>Receipt Date</span><strong>{{ r.receiptDate | date:'dd MMM yyyy' }}</strong></div>
+        <div class="row"><span>Organization</span><strong>{{ r.organizationName }}</strong></div>
+        <div class="row"><span>Warehouse</span><strong>{{ r.warehouseName }}</strong></div>
+        <div class="row"><span>Depositor / Trader</span><strong>{{ r.traderName }}</strong></div>
+        @if (r.grainSummary) { <div class="row"><span>Commodities</span><strong>{{ r.grainSummary }}</strong></div> }
+        <div class="row"><span>Total Bags</span><strong>{{ r.totalBags | number:'1.0-0' }}</strong></div>
+        <div class="row"><span>Total Quantity</span><strong>{{ r.totalQuantity | number:'1.3-3' }} {{ r.unitCode }}</strong></div>
+        <div class="row"><span>Verified At</span><strong>{{ r.verifiedAtUtc | date:'dd MMM yyyy, HH:mm' }}</strong></div>
+      </div>
+    } @else if (docType() === 'gatepass' && gatePass(); as gp) {
+      <div class="status-banner" [class.valid]="!gp.isCancelled" [class.invalid]="gp.isCancelled">
+        <mat-icon>{{ gp.isCancelled ? 'cancel' : 'check_circle' }}</mat-icon>
+        <div>
+          <strong>{{ gp.isCancelled ? 'CANCELLED GATE PASS' : 'AUTHENTIC — ' + gp.status }}</strong>
+          <div>{{ gp.isCancelled ? 'This gate pass is cancelled and invalid for dispatch.' : 'Verified directly from GrainStock Pro records.' }}</div>
+        </div>
+      </div>
+
+      <div class="details-list">
+        <div class="row"><span>Gate Pass No</span><strong>{{ gp.gatePassNo }}</strong></div>
+        <div class="row"><span>Outward Ref</span><strong>{{ gp.outwardNo }}</strong></div>
+        <div class="row"><span>Organization</span><strong>{{ gp.organizationName }}</strong></div>
+        <div class="row"><span>Warehouse</span><strong>{{ gp.warehouseName }}</strong></div>
+        <div class="row"><span>Vehicle No</span><strong>{{ gp.vehicleNo }}</strong></div>
+        <div class="row"><span>Total Bags</span><strong>{{ gp.totalBags | number:'1.0-0' }}</strong></div>
+        <div class="row"><span>Total Weight</span><strong>{{ gp.totalWeight | number:'1.3-3' }} {{ gp.unitCode }}</strong></div>
+        <div class="row"><span>Issued On</span><strong>{{ gp.issuedOn | date:'dd MMM yyyy, HH:mm' }}</strong></div>
+      </div>
+    }
+  </mat-card>
+</div>

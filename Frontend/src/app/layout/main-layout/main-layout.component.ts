@@ -56,6 +56,7 @@ export class MainLayoutComponent implements OnInit {
     { label: 'Godown Master', icon: 'domain', route: '/masters/godowns', moduleCode: 'MASTERS' },
     { label: 'Stack Master', icon: 'view_quilt', route: '/masters/stacks', moduleCode: 'MASTERS' },
     { label: 'Unit Master', icon: 'straighten', route: '/masters/units', moduleCode: 'MASTERS' },
+    { label: 'Organization Branding', icon: 'palette', route: '/settings/branding', moduleCode: 'MASTERS' },
     { label: 'Inward & Weighment', icon: 'scale', route: '/inward', moduleCode: 'INWARD' },
     { label: 'Quality Inspection', icon: 'science', route: '/quality', moduleCode: 'QUALITY' },
     { label: 'Lots & Allocation', icon: 'inventory_2', route: '/lots', moduleCode: 'LOTS' },

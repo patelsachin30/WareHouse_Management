@@ -28,7 +28,7 @@ public static class WarehouseReceiptPdfGenerator
         </svg>
         """;
 
-    public static byte[] Generate(WarehouseReceiptDto receipt, bool isReprint)
+    public static byte[] Generate(WarehouseReceiptDto receipt, bool isReprint, OrganizationBrandingAssets? branding = null)
     {
         var copyLabel = receipt.IsCancelled
             ? "CANCELLED COPY"
@@ -44,21 +44,28 @@ public static class WarehouseReceiptPdfGenerator
                 page.Margin(30);
                 page.DefaultTextStyle(x => x.FontSize(9.5f).FontColor(DarkText));
 
-                page.Header().Element(c => ComposeHeader(c, receipt, copyLabel));
-                page.Content().PaddingVertical(12).Element(c => ComposeContent(c, receipt));
+                page.Header().Element(c => ComposeHeader(c, receipt, copyLabel, branding));
+                page.Content().PaddingVertical(12).Element(c => ComposeContent(c, receipt, branding));
                 page.Footer().Element(c => ComposeFooter(c, receipt));
             });
         }).GeneratePdf();
     }
 
-    private static void ComposeHeader(IContainer container, WarehouseReceiptDto receipt, string copyLabel)
+    private static void ComposeHeader(IContainer container, WarehouseReceiptDto receipt, string copyLabel, OrganizationBrandingAssets? branding)
     {
         container.Column(col =>
         {
             col.Item().Row(row =>
             {
-                // Logo
-                row.ConstantItem(52).Height(52).Svg(WarehouseLogoSvg);
+                // Logo (Custom uploaded PNG/JPEG if present, else default vector emblem)
+                if (branding?.LogoBytes is { Length: > 0 } logoBytes)
+                {
+                    row.ConstantItem(56).Height(56).Image(logoBytes).FitArea();
+                }
+                else
+                {
+                    row.ConstantItem(52).Height(52).Svg(WarehouseLogoSvg);
+                }
 
                 // Warehouse Identity
                 row.RelativeItem().PaddingLeft(12).Column(info =>
@@ -113,7 +120,7 @@ public static class WarehouseReceiptPdfGenerator
         });
     }
 
-    private static void ComposeContent(IContainer container, WarehouseReceiptDto receipt)
+    private static void ComposeContent(IContainer container, WarehouseReceiptDto receipt, OrganizationBrandingAssets? branding)
     {
         container.Column(col =>
         {
@@ -234,22 +241,48 @@ public static class WarehouseReceiptPdfGenerator
                 terms.Item().PaddingTop(2).Text("1. The above agricultural commodities are received subject to natural moisture shrinkage during storage.").FontSize(7.5f).FontColor(MutedText);
                 terms.Item().Text("2. Grain release requires presentation of this receipt (or valid electronic authorization) and settlement of accrued storage charges.").FontSize(7.5f).FontColor(MutedText);
                 terms.Item().Text("3. This warehouse receipt is reconciled against the corresponding physical Lot(s) and stack allocation records in GrainStock Pro.").FontSize(7.5f).FontColor(MutedText);
+                if (!string.IsNullOrWhiteSpace(branding?.FooterNote))
+                {
+                    terms.Item().PaddingTop(2).Text($"4. {branding.FooterNote}").FontSize(7.5f).SemiBold().FontColor(DarkText);
+                }
             });
 
-            // Signatures block
-            col.Item().PaddingTop(36).Row(row =>
+            // Signatures + QR Verification block
+            col.Item().PaddingTop(24).Row(row =>
             {
-                row.RelativeItem().Column(sig =>
+                row.RelativeItem().AlignBottom().Column(sig =>
                 {
+                    sig.Item().Height(36);
                     sig.Item().LineHorizontal(0.8f).LineColor(DarkText);
                     sig.Item().PaddingTop(4).Text("Depositor / Trader Signature").FontSize(8.5f).SemiBold();
                     sig.Item().Text(receipt.TraderName).FontSize(7.5f).FontColor(MutedText);
                 });
 
-                row.ConstantItem(60);
-
-                row.RelativeItem().Column(sig =>
+                if (branding?.QrCodeBytes is { Length: > 0 } qrBytes)
                 {
+                    row.ConstantItem(18);
+                    row.ConstantItem(84).AlignCenter().Column(qrCol =>
+                    {
+                        qrCol.Item().AlignCenter().Width(68).Height(68).Border(0.5f).BorderColor(BorderGray).Padding(2).Image(qrBytes);
+                        qrCol.Item().PaddingTop(2).AlignCenter().Text("Scan to verify").FontSize(6.5f).SemiBold().FontColor(BrandGreen);
+                    });
+                    row.ConstantItem(18);
+                }
+                else
+                {
+                    row.ConstantItem(60);
+                }
+
+                row.RelativeItem().AlignBottom().Column(sig =>
+                {
+                    if (branding?.SignatureBytes is { Length: > 0 } sigBytes)
+                    {
+                        sig.Item().Height(36).AlignCenter().Image(sigBytes).FitArea();
+                    }
+                    else
+                    {
+                        sig.Item().Height(36);
+                    }
                     sig.Item().LineHorizontal(0.8f).LineColor(DarkText);
                     sig.Item().PaddingTop(4).Text("Authorized Signature").FontSize(8.5f).SemiBold();
                     sig.Item().Text($"Warehouse Manager — {receipt.WarehouseName}").FontSize(7.5f).FontColor(MutedText);

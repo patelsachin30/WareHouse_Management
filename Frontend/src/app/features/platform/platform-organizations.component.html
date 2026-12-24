@@ -314,6 +314,7 @@
                 <ng-container matColumnDef="actions">
                   <th mat-header-cell *matHeaderCellDef>Actions</th>
                   <td mat-cell *matCellDef="let r">
+                    <button mat-icon-button (click)="renewOrg(r)" [disabled]="isSaving()" title="1-Click Renew Plan"><mat-icon>autorenew</mat-icon></button>
                     <button mat-icon-button (click)="openEdit(r)" title="Edit Plan / Status"><mat-icon>edit</mat-icon></button>
                     <button mat-icon-button (click)="openResetPassword(r)" title="Reset Admin Password"><mat-icon>lock_reset</mat-icon></button>
                   </td>
@@ -443,6 +444,69 @@
                 <tr mat-row *matRowDef="let row; columns: planColumns;"></tr>
               </table>
             </div>
+          }
+        </mat-card>
+      </div>
+    </mat-tab>
+
+    <!-- TAB 3: AUDIT LOGS -->
+    <mat-tab label="Audit Logs">
+      <div class="tab-content">
+        <div class="toolbar-card">
+          <mat-form-field appearance="outline" class="search-field" subscriptSizing="dynamic">
+            <mat-icon matPrefix>search</mat-icon>
+            <input matInput [(ngModel)]="auditSearch" placeholder="Search org code, details, or email…" (keyup.enter)="onAuditSearch()" />
+          </mat-form-field>
+          <mat-form-field appearance="outline" class="filter-field" subscriptSizing="dynamic">
+            <mat-label>Action</mat-label>
+            <mat-select [(ngModel)]="auditActionFilter" (selectionChange)="onAuditSearch()">
+              <mat-option value="">All Actions</mat-option>
+              <mat-option value="ORG_ONBOARDED">ORG_ONBOARDED</mat-option>
+              <mat-option value="ORG_UPDATED">ORG_UPDATED</mat-option>
+              <mat-option value="ORG_RENEWED">ORG_RENEWED</mat-option>
+              <mat-option value="ADMIN_PASSWORD_RESET">ADMIN_PASSWORD_RESET</mat-option>
+              <mat-option value="PLAN_CREATED">PLAN_CREATED</mat-option>
+              <mat-option value="PLAN_UPDATED">PLAN_UPDATED</mat-option>
+              <mat-option value="BRANDING_UPDATED">BRANDING_UPDATED</mat-option>
+            </mat-select>
+          </mat-form-field>
+          <button mat-stroked-button (click)="onAuditSearch()">Search</button>
+        </div>
+
+        <mat-card class="table-card" appearance="outlined">
+          @if (isLoadingAudit()) { <mat-progress-bar mode="indeterminate"></mat-progress-bar> }
+          @if (!isLoadingAudit() && auditLogs().length === 0) {
+            <div class="empty-state"><mat-icon>history</mat-icon><span>No audit logs recorded yet.</span></div>
+          } @else {
+            <div class="table-scroll">
+              <table mat-table [dataSource]="auditLogs()" class="full-table">
+                <ng-container matColumnDef="performedOn">
+                  <th mat-header-cell *matHeaderCellDef>Date / Time</th>
+                  <td mat-cell *matCellDef="let l">{{ l.performedOn | date:'dd MMM yyyy, HH:mm' }}</td>
+                </ng-container>
+                <ng-container matColumnDef="actionType">
+                  <th mat-header-cell *matHeaderCellDef>Action</th>
+                  <td mat-cell *matCellDef="let l"><span class="plan-pill">{{ l.actionType }}</span></td>
+                </ng-container>
+                <ng-container matColumnDef="targetCode">
+                  <th mat-header-cell *matHeaderCellDef>Target</th>
+                  <td mat-cell *matCellDef="let l">
+                    <span class="code-pill">{{ l.targetCode || l.targetType }}</span>
+                  </td>
+                </ng-container>
+                <ng-container matColumnDef="details">
+                  <th mat-header-cell *matHeaderCellDef>Details</th>
+                  <td mat-cell *matCellDef="let l">{{ l.details }}</td>
+                </ng-container>
+                <ng-container matColumnDef="performedByEmail">
+                  <th mat-header-cell *matHeaderCellDef>Performed By</th>
+                  <td mat-cell *matCellDef="let l">{{ l.performedByEmail || '—' }}</td>
+                </ng-container>
+                <tr mat-header-row *matHeaderRowDef="auditColumns"></tr>
+                <tr mat-row *matRowDef="let row; columns: auditColumns;"></tr>
+              </table>
+            </div>
+            <mat-paginator [length]="auditTotalCount()" [pageSize]="auditPageSize" [pageIndex]="auditPage - 1" [pageSizeOptions]="[10, 20, 50]" (page)="onAuditPage($event)"></mat-paginator>
           }
         </mat-card>
       </div>

@@ -15,7 +15,7 @@ public static class PaymentReceiptPdfGenerator
     private const string MutedText = "#475569";
     private const string DarkText = "#0F172A";
 
-    public static byte[] Generate(PaymentDto payment)
+    public static byte[] Generate(PaymentDto payment, OrganizationBrandingAssets? branding = null)
     {
         return Document.Create(container =>
         {
@@ -29,6 +29,10 @@ public static class PaymentReceiptPdfGenerator
                 {
                     col.Item().Row(row =>
                     {
+                        if (branding?.LogoBytes is { Length: > 0 } logoBytes)
+                        {
+                            row.ConstantItem(52).Height(52).PaddingRight(10).Image(logoBytes).FitArea();
+                        }
                         row.RelativeItem().Column(info =>
                         {
                             info.Item().Text(payment.WarehouseName).FontSize(16).Bold().FontColor(BrandGreen);
@@ -93,11 +97,17 @@ public static class PaymentReceiptPdfGenerator
                         col.Item().PaddingTop(12).Text(t => { t.Span("Remarks: ").SemiBold(); t.Span(payment.Remarks).FontColor(MutedText); });
                     }
 
-                    col.Item().PaddingTop(48).Row(row =>
+                    col.Item().PaddingTop(36).Row(row =>
                     {
-                        row.RelativeItem().Column(s => { s.Item().LineHorizontal(0.8f).LineColor(DarkText); s.Item().PaddingTop(4).Text("Depositor Signature").FontSize(8.5f); });
+                        row.RelativeItem().AlignBottom().Column(s => { s.Item().Height(32); s.Item().LineHorizontal(0.8f).LineColor(DarkText); s.Item().PaddingTop(4).Text("Depositor Signature").FontSize(8.5f); });
                         row.ConstantItem(60);
-                        row.RelativeItem().Column(s => { s.Item().LineHorizontal(0.8f).LineColor(DarkText); s.Item().PaddingTop(4).Text("Authorized Cashier / Accountant").FontSize(8.5f); });
+                        row.RelativeItem().AlignBottom().Column(s =>
+                        {
+                            if (branding?.SignatureBytes is { Length: > 0 } sigBytes) s.Item().Height(32).AlignCenter().Image(sigBytes).FitArea();
+                            else s.Item().Height(32);
+                            s.Item().LineHorizontal(0.8f).LineColor(DarkText);
+                            s.Item().PaddingTop(4).Text("Authorized Cashier / Accountant").FontSize(8.5f);
+                        });
                     });
                 });
 

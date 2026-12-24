@@ -429,7 +429,10 @@ public sealed class PlatformManager : IPlatformManager
             return orgId;
         }, cancellationToken: ct);
 
-        return await GetOrganizationByIdAsync(newOrgId, ct);
+        var createdOrg = await GetOrganizationByIdAsync(newOrgId, ct);
+        await WriteAuditAsync("ORG_ONBOARDED", "ORGANIZATION", createdOrg.OrganizationId, createdOrg.OrganizationCode,
+            $"Onboarded '{createdOrg.OrganizationName}' on plan {createdOrg.SubscriptionPlan} (MaxWH: {createdOrg.MaxWarehouses}, Expires: {createdOrg.SubscriptionExpiresOn:yyyy-MM-dd}).", ct);
+        return createdOrg;
     }
 
     public async Task<PlatformOrganizationDto> UpdateOrganizationAsync(
@@ -474,12 +477,52 @@ public sealed class PlatformManager : IPlatformManager
             PlatformCode = PlatformOrgCode
         }, cancellationToken: ct);
 
-        return await GetOrganizationByIdAsync(orgId, ct);
+        var updated = await GetOrganizationByIdAsync(orgId, ct);
+        await WriteAuditAsync("ORG_UPDATED", "ORGANIZATION", updated.OrganizationId, updated.OrganizationCode,
+            $"Updated org (Plan: {existing.SubscriptionPlan} -> {updated.SubscriptionPlan}, Status: {existing.SubscriptionStatus} -> {updated.SubscriptionStatus}, Active: {updated.IsActive}, MaxWH: {updated.MaxWarehouses}).", ct);
+        return updated;
+    }
+
+    public async Task<PlatformOrganizationDto> RenewOrganizationAsync(long orgId, CancellationToken ct = default)
+    {
+        var existing = await GetOrganizationByIdAsync(orgId, ct);
+        var planCode = existing.SubscriptionPlan.Trim().ToUpperInvariant();
+        var plan = await GetActivePlanOrThrowAsync(planCode, requireActive: true, ct);
+
+        var todayIst = DateOnly.FromDateTime(DateTime.UtcNow.AddMinutes(330));
+        var baseDate = existing.SubscriptionExpiresOn.HasValue && existing.SubscriptionExpiresOn.Value > todayIst
+            ? existing.SubscriptionExpiresOn.Value
+            : todayIst;
+        var newExpiry = baseDate.AddDays(plan.DurationDays);
+
+        await _dbHelper.ExecuteAsync("""
+            UPDATE organization_master
+            SET subscription_expires_on = @NewExpiry,
+                subscription_status = 'ACTIVE',
+                is_active = TRUE,
+                max_warehouses = @MaxWh,
+                modified_by = @ModifiedBy
+            WHERE organization_id = @OrgId AND organization_code <> @PlatformCode;
+            """,
+            new
+            {
+                NewExpiry = newExpiry,
+                MaxWh = plan.DefaultMaxWarehouses,
+                ModifiedBy = _tenant.UserId,
+                OrgId = orgId,
+                PlatformCode = PlatformOrgCode
+            },
+            cancellationToken: ct);
+
+        var renewed = await GetOrganizationByIdAsync(orgId, ct);
+        await WriteAuditAsync("ORG_RENEWED", "ORGANIZATION", renewed.OrganizationId, renewed.OrganizationCode,
+            $"Renewed plan {planCode} (+{plan.DurationDays} days). New expiry: {newExpiry:yyyy-MM-dd}.", ct);
+        return renewed;
     }
 
     public async Task ResetPrimaryAdminPasswordAsync(long orgId, string newPassword, CancellationToken ct = default)
     {
-        await GetOrganizationByIdAsync(orgId, ct);
+        var org = await GetOrganizationByIdAsync(orgId, ct);
 
         var adminUserId = await _dbHelper.ExecuteScalarAsync<long?>("""
             SELECT u.user_id
@@ -504,6 +547,9 @@ public sealed class PlatformManager : IPlatformManager
             """,
             new { Hash = hash, ModifiedBy = adminUserId, OrgId = orgId, UserId = adminUserId },
             cancellationToken: ct);
+
+        await WriteAuditAsync("ADMIN_PASSWORD_RESET", "ORGANIZATION", org.OrganizationId, org.OrganizationCode,
+            $"Reset primary SUPER_ADMIN password and unlocked account for '{org.PrimaryAdminUsername ?? org.PrimaryAdminEmail}'.", ct);
     }
 
     public Task<IReadOnlyList<SubscriptionPlanDto>> GetPlansAsync(CancellationToken ct = default)
@@ -566,7 +612,10 @@ public sealed class PlatformManager : IPlatformManager
             CreatedBy = _tenant.UserId
         }, cancellationToken: ct);
 
-        return await GetPlanByIdAsync(planId, ct);
+        var createdPlan = await GetPlanByIdAsync(planId, ct);
+        await WriteAuditAsync("PLAN_CREATED", "PLAN", createdPlan.PlanId, createdPlan.PlanCode,
+            $"Created plan '{createdPlan.PlanName}' (MaxWH: {createdPlan.DefaultMaxWarehouses}, Days: {createdPlan.DurationDays}, Monthly: ₹{createdPlan.MonthlyPrice:0.00}).", ct);
+        return createdPlan;
     }
 
     public async Task<SubscriptionPlanDto> UpdatePlanAsync(long planId, SaveSubscriptionPlanRequestDto request, CancellationToken ct = default)
@@ -626,8 +675,69 @@ public sealed class PlatformManager : IPlatformManager
             return true;
         }, cancellationToken: ct);
 
-        return await GetPlanByIdAsync(planId, ct);
+        var updatedPlan = await GetPlanByIdAsync(planId, ct);
+        await WriteAuditAsync("PLAN_UPDATED", "PLAN", updatedPlan.PlanId, updatedPlan.PlanCode,
+            $"Updated plan '{updatedPlan.PlanName}' (MaxWH: {updatedPlan.DefaultMaxWarehouses}, Days: {updatedPlan.DurationDays}, Monthly: ₹{updatedPlan.MonthlyPrice:0.00}, Active: {updatedPlan.IsActive}).", ct);
+        return updatedPlan;
     }
+
+    public async Task<PagedResult<PlatformAuditLogDto>> GetAuditLogsAsync(
+        string? actionType, string? search, int page, int pageSize, CancellationToken ct = default)
+    {
+        page = Math.Max(1, page);
+        pageSize = Math.Clamp(pageSize, 1, 100);
+        var offset = (page - 1) * pageSize;
+        var actionFilter = string.IsNullOrWhiteSpace(actionType) ? null : actionType.Trim().ToUpperInvariant();
+        var pattern = string.IsNullOrWhiteSpace(search) ? null : $"%{search.Trim()}%";
+
+        const string countSql = """
+            SELECT COUNT(*)::INT
+            FROM platform_audit_log
+            WHERE (@Action::TEXT IS NULL OR action_type = @Action)
+              AND (@Pattern::TEXT IS NULL OR
+                   COALESCE(target_code, '') ILIKE @Pattern OR
+                   details ILIKE @Pattern OR
+                   COALESCE(performed_by_email, '') ILIKE @Pattern);
+            """;
+
+        const string listSql = """
+            SELECT audit_id, action_type, target_type, target_id, target_code,
+                   details, performed_by_user_id, performed_by_email, performed_on
+            FROM platform_audit_log
+            WHERE (@Action::TEXT IS NULL OR action_type = @Action)
+              AND (@Pattern::TEXT IS NULL OR
+                   COALESCE(target_code, '') ILIKE @Pattern OR
+                   details ILIKE @Pattern OR
+                   COALESCE(performed_by_email, '') ILIKE @Pattern)
+            ORDER BY performed_on DESC, audit_id DESC
+            LIMIT @PageSize OFFSET @Offset;
+            """;
+
+        var param = new { Action = actionFilter, Pattern = pattern, PageSize = pageSize, Offset = offset };
+        var total = await _dbHelper.ExecuteScalarAsync<int>(countSql, param, cancellationToken: ct);
+        var items = await _dbHelper.QueryAsync<PlatformAuditLogDto>(listSql, param, cancellationToken: ct);
+        return PagedResult<PlatformAuditLogDto>.Create(items, total, page, pageSize);
+    }
+
+    private Task WriteAuditAsync(
+        string actionType, string targetType, long? targetId, string? targetCode, string details, CancellationToken ct)
+        => _dbHelper.ExecuteAsync("""
+            INSERT INTO platform_audit_log (
+                action_type, target_type, target_id, target_code, details, performed_by_user_id, performed_by_email
+            )
+            VALUES (@ActionType, @TargetType, @TargetId, @TargetCode, @Details, @UserId, @Email);
+            """,
+            new
+            {
+                ActionType = actionType,
+                TargetType = targetType,
+                TargetId = targetId,
+                TargetCode = targetCode,
+                Details = details,
+                UserId = _tenant.UserId,
+                Email = _tenant.Email
+            },
+            cancellationToken: ct);
 
     private async Task<SubscriptionPlanDto> GetPlanByIdAsync(long planId, CancellationToken ct)
     {

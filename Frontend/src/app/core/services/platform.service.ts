@@ -6,6 +6,7 @@ import { ApiResponse } from '../models/api-response.model';
 import { PagedResult } from '../models/master.model';
 import {
   OnboardOrganizationPayload,
+  PlatformAuditLog,
   PlatformOrganization,
   PlatformSummary,
   SaveSubscriptionPlanPayload,
@@ -70,5 +71,23 @@ export class PlatformService {
 
   updatePlan(planId: number, payload: SaveSubscriptionPlanPayload): Observable<ApiResponse<SubscriptionPlan>> {
     return this.http.put<ApiResponse<SubscriptionPlan>>(`${this.baseUrl}/plans/${planId}`, payload);
+  }
+
+  renew(orgId: number): Observable<ApiResponse<PlatformOrganization>> {
+    return this.http.post<ApiResponse<PlatformOrganization>>(`${this.baseUrl}/organizations/${orgId}/renew`, {});
+  }
+
+  getAuditLogs(query: {
+    actionType?: string;
+    search?: string;
+    page?: number;
+    pageSize?: number;
+  }): Observable<ApiResponse<PagedResult<PlatformAuditLog>>> {
+    let params = new HttpParams()
+      .set('page', String(query.page ?? 1))
+      .set('pageSize', String(query.pageSize ?? 20));
+    if (query.actionType?.trim()) params = params.set('actionType', query.actionType.trim());
+    if (query.search?.trim()) params = params.set('search', query.search.trim());
+    return this.http.get<ApiResponse<PagedResult<PlatformAuditLog>>>(`${this.baseUrl}/audit-logs`, { params });
   }
 }

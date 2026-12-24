@@ -95,3 +95,15 @@ export interface SaveSubscriptionPlanPayload {
   durationDays: number;
   isActive: boolean;
 }
+
+export interface PlatformAuditLog {
+  auditId: number;
+  actionType: string;
+  targetType: string;
+  targetId?: number | null;
+  targetCode?: string | null;
+  details: string;
+  performedByUserId?: number | null;
+  performedByEmail?: string | null;
+  performedOn: string;
+}

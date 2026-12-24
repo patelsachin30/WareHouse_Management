@@ -17,11 +17,19 @@ public sealed class OutwardManager : IOutwardManager
 {
     private readonly IDbHelper _dbHelper;
     private readonly ICurrentTenantService _tenant;
+    private readonly IConfiguration _configuration;
+    private readonly IHttpContextAccessor _httpContextAccessor;
 
-    public OutwardManager(IDbHelper dbHelper, ICurrentTenantService tenant)
+    public OutwardManager(
+        IDbHelper dbHelper,
+        ICurrentTenantService tenant,
+        IConfiguration configuration,
+        IHttpContextAccessor httpContextAccessor)
     {
         _dbHelper = dbHelper;
         _tenant = tenant;
+        _configuration = configuration;
+        _httpContextAccessor = httpContextAccessor;
     }
 
     public async Task<PagedResult<OutwardDto>> GetPagedAsync(OutwardFilterDto filter, CancellationToken ct = default)
@@ -986,7 +994,8 @@ public sealed class OutwardManager : IOutwardManager
     public async Task<(byte[] PdfBytes, string FileName)> GenerateOutwardPdfAsync(long outwardId, CancellationToken ct = default)
     {
         var outward = await GetByIdAsync(outwardId, ct);
-        return (OutwardPdfGenerator.GenerateOutwardNote(outward), $"{outward.OutwardNo}.pdf");
+        var branding = await OrganizationBrandingLoader.LoadForPdfAsync(_dbHelper, outward.OrganizationId, null, ct);
+        return (OutwardPdfGenerator.GenerateOutwardNote(outward, branding), $"{outward.OutwardNo}.pdf");
     }
 
     public async Task<(byte[] PdfBytes, string FileName)> GenerateGatePassPdfAsync(long outwardId, CancellationToken ct = default)
@@ -996,7 +1005,13 @@ public sealed class OutwardManager : IOutwardManager
         {
             throw new AppException("No active gate pass exists for this outward. Generate the gate pass first.");
         }
-        return (OutwardPdfGenerator.GenerateGatePass(outward.GatePass, outward), $"{outward.GatePass.GatePassNo}.pdf");
+        var token = await _dbHelper.ExecuteScalarAsync<Guid?>(
+            "SELECT verification_token FROM gate_pass WHERE organization_id = @OrgId AND gate_pass_id = @GatePassId;",
+            new { OrgId = outward.OrganizationId, GatePassId = outward.GatePass.GatePassId }, cancellationToken: ct);
+        var baseUrl = OrganizationBrandingLoader.ResolvePublicBaseUrl(_configuration, _httpContextAccessor);
+        var verifyUrl = token.HasValue ? $"{baseUrl}/verify/gatepass/{token.Value}" : null;
+        var branding = await OrganizationBrandingLoader.LoadForPdfAsync(_dbHelper, outward.OrganizationId, verifyUrl, ct);
+        return (OutwardPdfGenerator.GenerateGatePass(outward.GatePass, outward, branding), $"{outward.GatePass.GatePassNo}.pdf");
     }
 
     private async Task<string> GenerateSequenceNoAsync(

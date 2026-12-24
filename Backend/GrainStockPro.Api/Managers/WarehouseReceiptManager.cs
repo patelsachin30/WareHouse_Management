@@ -11,11 +11,19 @@ public sealed class WarehouseReceiptManager : IWarehouseReceiptManager
 {
     private readonly IDbHelper _dbHelper;
     private readonly ICurrentTenantService _tenant;
+    private readonly IConfiguration _configuration;
+    private readonly IHttpContextAccessor _httpContextAccessor;
 
-    public WarehouseReceiptManager(IDbHelper dbHelper, ICurrentTenantService tenant)
+    public WarehouseReceiptManager(
+        IDbHelper dbHelper,
+        ICurrentTenantService tenant,
+        IConfiguration configuration,
+        IHttpContextAccessor httpContextAccessor)
     {
         _dbHelper = dbHelper;
         _tenant = tenant;
+        _configuration = configuration;
+        _httpContextAccessor = httpContextAccessor;
     }
 
     public async Task<PagedResult<WarehouseReceiptDto>> GetPagedAsync(ReceiptFilterDto filter, CancellationToken ct = default)
@@ -436,7 +444,13 @@ public sealed class WarehouseReceiptManager : IWarehouseReceiptManager
                 "UPDATE warehouse_receipt SET reprint_count = reprint_count + 1, modified_by = @UserId WHERE organization_id = @OrgId AND receipt_id = @ReceiptId;",
                 new { UserId = _tenant.UserId, OrgId = receipt.OrganizationId, ReceiptId = receiptId }, cancellationToken: ct);
         }
-        var pdfBytes = WarehouseReceiptPdfGenerator.Generate(receipt, isReprint);
+        var token = await _dbHelper.ExecuteScalarAsync<Guid?>(
+            "SELECT verification_token FROM warehouse_receipt WHERE organization_id = @OrgId AND receipt_id = @ReceiptId;",
+            new { OrgId = receipt.OrganizationId, ReceiptId = receiptId }, cancellationToken: ct);
+        var baseUrl = OrganizationBrandingLoader.ResolvePublicBaseUrl(_configuration, _httpContextAccessor);
+        var verifyUrl = token.HasValue ? $"{baseUrl}/verify/receipt/{token.Value}" : null;
+        var branding = await OrganizationBrandingLoader.LoadForPdfAsync(_dbHelper, receipt.OrganizationId, verifyUrl, ct);
+        var pdfBytes = WarehouseReceiptPdfGenerator.Generate(receipt, isReprint, branding);
 
         await WriteAuditStandaloneAsync(
             receipt.OrganizationId, receiptId,

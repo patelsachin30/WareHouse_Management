@@ -13,9 +13,13 @@ public interface IPlatformManager
     Task<PlatformOrganizationDto> GetOrganizationByIdAsync(long orgId, CancellationToken ct = default);
     Task<PlatformOrganizationDto> OnboardOrganizationAsync(OnboardOrganizationRequestDto request, CancellationToken ct = default);
     Task<PlatformOrganizationDto> UpdateOrganizationAsync(long orgId, UpdateOrganizationPlanRequestDto request, CancellationToken ct = default);
+    Task<PlatformOrganizationDto> RenewOrganizationAsync(long orgId, CancellationToken ct = default);
     Task ResetPrimaryAdminPasswordAsync(long orgId, string newPassword, CancellationToken ct = default);
 
     Task<IReadOnlyList<SubscriptionPlanDto>> GetPlansAsync(CancellationToken ct = default);
     Task<SubscriptionPlanDto> CreatePlanAsync(SaveSubscriptionPlanRequestDto request, CancellationToken ct = default);
     Task<SubscriptionPlanDto> UpdatePlanAsync(long planId, SaveSubscriptionPlanRequestDto request, CancellationToken ct = default);
+
+    Task<PagedResult<PlatformAuditLogDto>> GetAuditLogsAsync(
+        string? actionType, string? search, int page, int pageSize, CancellationToken ct = default);
 }

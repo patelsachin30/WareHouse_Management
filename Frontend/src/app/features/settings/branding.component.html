@@ -1,0 +1,100 @@
+<div class="master-page">
+  <header class="page-header">
+    <div>
+      <h1>Organization Branding</h1>
+      <p>Upload your warehouse logo and authorized signature for printed A4 PDF receipts, gate passes, and payment slips</p>
+    </div>
+  </header>
+
+  @if (errorMessage(); as err) { <div class="banner error"><mat-icon>error_outline</mat-icon><span>{{ err }}</span></div> }
+  @if (successMessage(); as msg) { <div class="banner success"><mat-icon>check_circle</mat-icon><span>{{ msg }}</span></div> }
+
+  @if (isLoading()) {
+    <mat-progress-bar mode="indeterminate"></mat-progress-bar>
+  } @else {
+    <div class="branding-grid">
+      <mat-card class="form-card" appearance="outlined">
+        <mat-card-header class="form-card-header">
+          <mat-card-title>Warehouse Logo</mat-card-title>
+          <span class="code-pill">{{ orgCode() }}</span>
+        </mat-card-header>
+        <mat-card-content>
+          <div class="preview-box">
+            @if (logoDataUrl(); as logo) {
+              <img [src]="logo" alt="Organization Logo" />
+            } @else {
+              <div class="placeholder">
+                <mat-icon>warehouse</mat-icon>
+                <span>Default emblem will be used</span>
+              </div>
+            }
+          </div>
+          @if (canEdit()) {
+            <div class="upload-actions">
+              <button mat-stroked-button type="button" (click)="logoInput.click()">
+                <mat-icon>upload</mat-icon> Upload Logo (PNG/JPG)
+              </button>
+              <input #logoInput type="file" accept="image/png,image/jpeg" hidden (change)="onFileSelected($event, 'logo')" />
+              @if (logoDataUrl()) {
+                <button mat-button color="warn" type="button" (click)="logoDataUrl.set(null)">Remove</button>
+              }
+            </div>
+          }
+          <p class="hint-text">Recommended: Square PNG/JPG, max 512 KB. Printed on Warehouse Receipts, Outward Notes, Gate Passes &amp; Payment Receipts.</p>
+        </mat-card-content>
+      </mat-card>
+
+      <mat-card class="form-card" appearance="outlined">
+        <mat-card-header class="form-card-header">
+          <mat-card-title>Authorized Signature</mat-card-title>
+        </mat-card-header>
+        <mat-card-content>
+          <div class="preview-box sig">
+            @if (signatureDataUrl(); as sig) {
+              <img [src]="sig" alt="Authorized Signature" />
+            } @else {
+              <div class="placeholder">
+                <mat-icon>draw</mat-icon>
+                <span>No signature uploaded yet</span>
+              </div>
+            }
+          </div>
+          @if (canEdit()) {
+            <div class="upload-actions">
+              <button mat-stroked-button type="button" (click)="sigInput.click()">
+                <mat-icon>upload</mat-icon> Upload Signature (PNG/JPG)
+              </button>
+              <input #sigInput type="file" accept="image/png,image/jpeg" hidden (change)="onFileSelected($event, 'signature')" />
+              @if (signatureDataUrl()) {
+                <button mat-button color="warn" type="button" (click)="signatureDataUrl.set(null)">Remove</button>
+              }
+            </div>
+          }
+          <p class="hint-text">Recommended: Transparent PNG on white background, max 512 KB. Appears above the Authorized Signature line.</p>
+        </mat-card-content>
+      </mat-card>
+    </div>
+
+    <mat-card class="form-card" appearance="outlined" style="margin-top: 16px;">
+      <mat-card-header class="form-card-header">
+        <mat-card-title>Custom Receipt Terms / Footer Note</mat-card-title>
+      </mat-card-header>
+      <mat-card-content>
+        <mat-form-field appearance="outline" style="width: 100%; margin-top: 8px;">
+          <mat-label>Additional Term on Warehouse Receipt (Optional)</mat-label>
+          <textarea matInput rows="2" maxlength="300" [(ngModel)]="footerNote" [readonly]="!canEdit()"
+                    placeholder="e.g. Subject to Indore jurisdiction only. Insurance arranged by depositor."></textarea>
+          <mat-hint>{{ footerNote.length }} / 300 characters</mat-hint>
+        </mat-form-field>
+
+        @if (canEdit()) {
+          <div class="form-actions" style="justify-content: flex-end; margin-top: 8px;">
+            <button mat-flat-button color="primary" type="button" (click)="save()" [disabled]="isSaving()">
+              <mat-icon>save</mat-icon> {{ isSaving() ? 'Saving…' : 'Save Branding' }}
+            </button>
+          </div>
+        }
+      </mat-card-content>
+    </mat-card>
+  }
+</div>

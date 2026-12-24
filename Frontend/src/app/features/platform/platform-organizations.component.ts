@@ -14,6 +14,7 @@ import { MatSelectModule } from '@angular/material/select';
 import { MatTableModule } from '@angular/material/table';
 import { MatTabsModule } from '@angular/material/tabs';
 import {
+  PlatformAuditLog,
   PlatformOrganization,
   PlatformSummary,
   SubscriptionPlan
@@ -59,6 +60,14 @@ export class PlatformOrganizationsComponent implements OnInit {
     'actions'
   ];
 
+  protected readonly auditColumns = [
+    'performedOn',
+    'actionType',
+    'targetCode',
+    'details',
+    'performedByEmail'
+  ];
+
   protected readonly summary = signal<PlatformSummary>({
     totalOrganizations: 0,
     activeOrganizations: 0,
@@ -72,6 +81,9 @@ export class PlatformOrganizationsComponent implements OnInit {
   protected readonly totalCount = signal(0);
   protected readonly isLoading = signal(true);
   protected readonly isLoadingPlans = signal(true);
+  protected readonly auditLogs = signal<PlatformAuditLog[]>([]);
+  protected readonly auditTotalCount = signal(0);
+  protected readonly isLoadingAudit = signal(false);
   protected readonly isSaving = signal(false);
   protected readonly errorMessage = signal<string | null>(null);
   protected readonly successMessage = signal<string | null>(null);
@@ -87,6 +99,10 @@ export class PlatformOrganizationsComponent implements OnInit {
   protected planFilter = '';
   protected page = 1;
   protected pageSize = 10;
+  protected auditSearch = '';
+  protected auditActionFilter = '';
+  protected auditPage = 1;
+  protected auditPageSize = 20;
 
   protected readonly onboardForm = this.fb.nonNullable.group({
     organizationCode: ['', [Validators.maxLength(30)]],
@@ -143,6 +159,7 @@ export class PlatformOrganizationsComponent implements OnInit {
     this.loadSummary();
     this.loadPlans();
     this.load();
+    this.loadAuditLogs();
   }
 
   protected loadSummary(): void {
@@ -346,6 +363,7 @@ export class PlatformOrganizationsComponent implements OnInit {
         this.loadSummary();
         this.loadPlans();
         this.load();
+        this.loadAuditLogs();
       },
       error: (err: HttpErrorResponse) => {
         this.isSaving.set(false);
@@ -376,6 +394,7 @@ export class PlatformOrganizationsComponent implements OnInit {
         this.loadSummary();
         this.loadPlans();
         this.load();
+        this.loadAuditLogs();
       },
       error: (err: HttpErrorResponse) => {
         this.isSaving.set(false);
@@ -399,6 +418,7 @@ export class PlatformOrganizationsComponent implements OnInit {
         this.isSaving.set(false);
         this.mode.set('closed');
         this.successMessage.set(`Admin password reset for "${org.organizationCode}" (${org.primaryAdminUsername || org.primaryAdminEmail}).`);
+        this.loadAuditLogs();
       },
       error: (err: HttpErrorResponse) => {
         this.isSaving.set(false);
@@ -470,11 +490,63 @@ export class PlatformOrganizationsComponent implements OnInit {
         this.successMessage.set(res.message || 'Subscription plan saved.');
         this.loadPlans();
         this.load();
+        this.loadAuditLogs();
       },
       error: (err: HttpErrorResponse) => {
         this.isSaving.set(false);
         this.errorMessage.set(err.error?.message || 'Unable to save subscription plan.');
       }
     });
+  }
+
+  protected renewOrg(org: PlatformOrganization): void {
+    if (this.isSaving()) return;
+    this.isSaving.set(true);
+    this.errorMessage.set(null);
+    this.successMessage.set(null);
+
+    this.platformService.renew(org.organizationId).subscribe({
+      next: (res) => {
+        this.isSaving.set(false);
+        this.successMessage.set(res.message || `Organization "${org.organizationCode}" renewed.`);
+        this.loadSummary();
+        this.load();
+        this.loadAuditLogs();
+      },
+      error: (err: HttpErrorResponse) => {
+        this.isSaving.set(false);
+        this.errorMessage.set(err.error?.message || 'Unable to renew organization.');
+      }
+    });
+  }
+
+  protected loadAuditLogs(): void {
+    this.isLoadingAudit.set(true);
+    this.platformService.getAuditLogs({
+      actionType: this.auditActionFilter,
+      search: this.auditSearch,
+      page: this.auditPage,
+      pageSize: this.auditPageSize
+    }).subscribe({
+      next: (res) => {
+        this.isLoadingAudit.set(false);
+        this.auditLogs.set(res.data?.items || []);
+        this.auditTotalCount.set(res.data?.totalCount || 0);
+      },
+      error: () => {
+        this.isLoadingAudit.set(false);
+      }
+    });
+  }
+
+  protected onAuditSearch(): void {
+    this.auditPage = 1;
+    this.loadAuditLogs();
+  }
+
+  protected onAuditPage(e: PageEvent): void {
+    this.auditPage = e.pageIndex + 1;
+    this.auditPageSize = e.pageSize;
+    this.loadAuditLogs();
   }
 }
