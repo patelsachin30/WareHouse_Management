@@ -157,7 +157,19 @@ export class PlatformOrganizationsComponent implements OnInit {
     this.platformService.getPlans().subscribe({
       next: (res) => {
         this.isLoadingPlans.set(false);
-        this.plans.set(res.data || []);
+        const list = res.data || [];
+        this.plans.set(list);
+        if (this.mode() === 'create' && !this.onboardForm.controls.subscriptionExpiresOn.value) {
+          const selected = this.onboardForm.controls.subscriptionPlan.value;
+          const match = list.find((p) => p.planCode === selected && p.isActive)
+            ?? list.find((p) => p.planCode === 'STARTER' && p.isActive)
+            ?? list.find((p) => p.isActive);
+          if (match) {
+            this.onboardForm.controls.subscriptionPlan.setValue(match.planCode);
+            this.onboardForm.controls.maxWarehouses.setValue(match.defaultMaxWarehouses);
+            this.onboardForm.controls.subscriptionExpiresOn.setValue(this.computeExpiryDate(match.durationDays));
+          }
+        }
       },
       error: (err: HttpErrorResponse) => {
         this.isLoadingPlans.set(false);
@@ -237,9 +249,10 @@ export class PlatformOrganizationsComponent implements OnInit {
   }
 
   private computeExpiryDate(durationDays: number): string {
+    const days = Number(durationDays) || 0;
     // Match backend IST (UTC+05:30) date calculation
     const nowIst = new Date(Date.now() + 330 * 60 * 1000);
-    nowIst.setUTCDate(nowIst.getUTCDate() + durationDays);
+    nowIst.setUTCDate(nowIst.getUTCDate() + days);
     return nowIst.toISOString().slice(0, 10);
   }
 

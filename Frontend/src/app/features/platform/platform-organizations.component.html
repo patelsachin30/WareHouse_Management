@@ -88,7 +88,13 @@
                   <mat-label>Expiry Date (Auto)</mat-label>
                   <input matInput type="date" formControlName="subscriptionExpiresOn" [readonly]="true" tabindex="-1" style="pointer-events: none;" />
                   <mat-icon matSuffix style="font-size:16px;height:16px;width:16px;opacity:0.6" title="Auto-calculated from plan duration">lock</mat-icon>
-                  <mat-hint>Auto-calculated ({{ selectedOnboardPlanDuration() ?? '—' }} days from today)</mat-hint>
+                  <mat-hint>
+                    @if (onboardForm.controls.subscriptionExpiresOn.value) {
+                      Valid till <strong>{{ onboardForm.controls.subscriptionExpiresOn.value | date:'dd MMM yyyy' }}</strong> ({{ selectedOnboardPlanDuration() ?? '—' }} days)
+                    } @else {
+                      Auto-calculated from plan duration
+                    }
+                  </mat-hint>
                 </mat-form-field>
 
                 <div class="section-heading col-span-full">Primary Client Admin (SUPER_ADMIN)</div>
@@ -160,7 +166,13 @@
                   <mat-label>Expiry Date (Auto)</mat-label>
                   <input matInput type="date" formControlName="subscriptionExpiresOn" [readonly]="true" tabindex="-1" style="pointer-events: none;" />
                   <mat-icon matSuffix style="font-size:16px;height:16px;width:16px;opacity:0.6" title="Auto-calculated when plan changes">lock</mat-icon>
-                  <mat-hint>Auto-set to {{ selectedEditPlanDuration() ?? '—' }} days when plan changes</mat-hint>
+                  <mat-hint>
+                    @if (editForm.controls.subscriptionExpiresOn.value) {
+                      Valid till <strong>{{ editForm.controls.subscriptionExpiresOn.value | date:'dd MMM yyyy' }}</strong> ({{ selectedEditPlanDuration() ?? '—' }} days plan)
+                    } @else {
+                      No expiry set (auto-fills when plan changes)
+                    }
+                  </mat-hint>
                 </mat-form-field>
                 <div class="checkbox-field">
                   <mat-checkbox formControlName="isActive">Organization Active (Allow Login)</mat-checkbox>
