@@ -1,0 +1,502 @@
+using GrainStockPro.Api.Common;
+using GrainStockPro.Api.DBHelper;
+using GrainStockPro.Api.DTOs;
+using GrainStockPro.Api.Managers.Interfaces;
+
+namespace GrainStockPro.Api.Managers;
+
+public sealed class PlatformManager : IPlatformManager
+{
+    private const string PlatformOrgCode = "GRAIN-PLATFORM";
+
+    private static readonly (string Code, string Name)[] AllModules =
+    [
+        ("MASTERS",  "Masters Management"),
+        ("INWARD",   "Inward & Weighment"),
+        ("QUALITY",  "Quality Inspection"),
+        ("LOTS",     "Lots & Allocation"),
+        ("RECEIPTS", "Warehouse Receipts"),
+        ("OUTWARD",  "Outward & Release"),
+        ("STOCK",    "Stock & Ledger"),
+        ("BILLING",  "Charges & Payments"),
+        ("REPORTS",  "Reports Center"),
+        ("USERS",    "User Management"),
+        ("ROLES",    "Roles & Permissions")
+    ];
+
+    private readonly IDbHelper _dbHelper;
+    private readonly IPasswordHasher _passwordHasher;
+    private readonly ICurrentTenantService _tenant;
+
+    public PlatformManager(
+        IDbHelper dbHelper,
+        IPasswordHasher passwordHasher,
+        ICurrentTenantService tenant)
+    {
+        _dbHelper = dbHelper;
+        _passwordHasher = passwordHasher;
+        _tenant = tenant;
+    }
+
+    public async Task<PlatformSummaryDto> GetSummaryAsync(CancellationToken ct = default)
+    {
+        const string sql = """
+            SELECT
+                COUNT(*)::INT AS total_organizations,
+                COUNT(*) FILTER (WHERE o.is_active = TRUE AND o.subscription_status = 'ACTIVE')::INT AS active_organizations,
+                COUNT(*) FILTER (WHERE o.is_active = FALSE OR o.subscription_status <> 'ACTIVE')::INT AS suspended_organizations,
+                (SELECT COUNT(*)::INT FROM warehouse_master w
+                 JOIN organization_master ow ON ow.organization_id = w.organization_id
+                 WHERE ow.organization_code <> @PlatformCode) AS total_warehouses,
+                (SELECT COUNT(*)::INT FROM user_master u
+                 JOIN organization_master ou ON ou.organization_id = u.organization_id
+                 WHERE ou.organization_code <> @PlatformCode) AS total_users
+            FROM organization_master o
+            WHERE o.organization_code <> @PlatformCode;
+            """;
+
+        return await _dbHelper.QueryFirstOrDefaultAsync<PlatformSummaryDto>(
+            sql, new { PlatformCode = PlatformOrgCode }, cancellationToken: ct)
+            ?? new PlatformSummaryDto();
+    }
+
+    public async Task<PagedResult<PlatformOrganizationDto>> GetOrganizationsAsync(
+        string? search, string? subscriptionStatus, string? subscriptionPlan,
+        int page, int pageSize, CancellationToken ct = default)
+    {
+        page = Math.Max(1, page);
+        pageSize = Math.Clamp(pageSize, 1, 100);
+        var offset = (page - 1) * pageSize;
+        var pattern = string.IsNullOrWhiteSpace(search) ? null : $"%{search.Trim()}%";
+        var statusFilter = string.IsNullOrWhiteSpace(subscriptionStatus) ? null : subscriptionStatus.Trim().ToUpperInvariant();
+        var planFilter = string.IsNullOrWhiteSpace(subscriptionPlan) ? null : subscriptionPlan.Trim().ToUpperInvariant();
+
+        const string countSql = """
+            SELECT COUNT(*)::INT
+            FROM organization_master o
+            WHERE o.organization_code <> @PlatformCode
+              AND (@Status::TEXT IS NULL OR o.subscription_status = @Status)
+              AND (@Plan::TEXT IS NULL OR o.subscription_plan = @Plan)
+              AND (@Pattern::TEXT IS NULL OR
+                   o.organization_code ILIKE @Pattern OR
+                   o.organization_name ILIKE @Pattern OR
+                   o.city ILIKE @Pattern OR
+                   o.email ILIKE @Pattern);
+            """;
+
+        const string listSql = """
+            SELECT
+                o.organization_id,
+                o.organization_code,
+                o.organization_name,
+                o.legal_name,
+                o.gstin,
+                o.pan,
+                o.wdra_license_no,
+                o.email,
+                o.phone,
+                o.address_line1,
+                o.address_line2,
+                o.city,
+                o.state,
+                o.pincode,
+                o.subscription_plan,
+                o.subscription_status,
+                o.max_warehouses,
+                o.is_active,
+                (SELECT COUNT(*)::INT FROM warehouse_master w WHERE w.organization_id = o.organization_id) AS warehouse_count,
+                (SELECT COUNT(*)::INT FROM user_master u WHERE u.organization_id = o.organization_id) AS user_count,
+                pa.email AS primary_admin_email,
+                pa.username AS primary_admin_username,
+                o.created_on,
+                o.modified_on
+            FROM organization_master o
+            LEFT JOIN LATERAL (
+                SELECT u.email, u.username
+                FROM user_master u
+                INNER JOIN role_master r ON r.organization_id = u.organization_id AND r.role_id = u.role_id
+                WHERE u.organization_id = o.organization_id AND UPPER(r.role_code) = 'SUPER_ADMIN'
+                ORDER BY u.user_id ASC
+                LIMIT 1
+            ) pa ON TRUE
+            WHERE o.organization_code <> @PlatformCode
+              AND (@Status::TEXT IS NULL OR o.subscription_status = @Status)
+              AND (@Plan::TEXT IS NULL OR o.subscription_plan = @Plan)
+              AND (@Pattern::TEXT IS NULL OR
+                   o.organization_code ILIKE @Pattern OR
+                   o.organization_name ILIKE @Pattern OR
+                   o.city ILIKE @Pattern OR
+                   o.email ILIKE @Pattern)
+            ORDER BY o.created_on DESC, o.organization_id DESC
+            LIMIT @PageSize OFFSET @Offset;
+            """;
+
+        var param = new
+        {
+            PlatformCode = PlatformOrgCode,
+            Status = statusFilter,
+            Plan = planFilter,
+            Pattern = pattern,
+            PageSize = pageSize,
+            Offset = offset
+        };
+
+        var total = await _dbHelper.ExecuteScalarAsync<int>(countSql, param, cancellationToken: ct);
+        var items = await _dbHelper.QueryAsync<PlatformOrganizationDto>(listSql, param, cancellationToken: ct);
+        return PagedResult<PlatformOrganizationDto>.Create(items, total, page, pageSize);
+    }
+
+    public async Task<PlatformOrganizationDto> GetOrganizationByIdAsync(long orgId, CancellationToken ct = default)
+    {
+        const string sql = """
+            SELECT
+                o.organization_id,
+                o.organization_code,
+                o.organization_name,
+                o.legal_name,
+                o.gstin,
+                o.pan,
+                o.wdra_license_no,
+                o.email,
+                o.phone,
+                o.address_line1,
+                o.address_line2,
+                o.city,
+                o.state,
+                o.pincode,
+                o.subscription_plan,
+                o.subscription_status,
+                o.max_warehouses,
+                o.is_active,
+                (SELECT COUNT(*)::INT FROM warehouse_master w WHERE w.organization_id = o.organization_id) AS warehouse_count,
+                (SELECT COUNT(*)::INT FROM user_master u WHERE u.organization_id = o.organization_id) AS user_count,
+                pa.email AS primary_admin_email,
+                pa.username AS primary_admin_username,
+                o.created_on,
+                o.modified_on
+            FROM organization_master o
+            LEFT JOIN LATERAL (
+                SELECT u.email, u.username
+                FROM user_master u
+                INNER JOIN role_master r ON r.organization_id = u.organization_id AND r.role_id = u.role_id
+                WHERE u.organization_id = o.organization_id AND UPPER(r.role_code) = 'SUPER_ADMIN'
+                ORDER BY u.user_id ASC
+                LIMIT 1
+            ) pa ON TRUE
+            WHERE o.organization_id = @OrgId AND o.organization_code <> @PlatformCode;
+            """;
+
+        return await _dbHelper.QueryFirstOrDefaultAsync<PlatformOrganizationDto>(
+            sql, new { OrgId = orgId, PlatformCode = PlatformOrgCode }, cancellationToken: ct)
+            ?? throw new NotFoundException("Organization not found.");
+    }
+
+    public async Task<PlatformOrganizationDto> OnboardOrganizationAsync(
+        OnboardOrganizationRequestDto request, CancellationToken ct = default)
+    {
+        var orgCode = request.OrganizationCode.Trim().ToUpperInvariant();
+        if (string.Equals(orgCode, PlatformOrgCode, StringComparison.OrdinalIgnoreCase))
+        {
+            throw new ConflictException($"Organization code '{PlatformOrgCode}' is reserved for the system platform.");
+        }
+
+        var gstin = string.IsNullOrWhiteSpace(request.Gstin) ? null : request.Gstin.Trim().ToUpperInvariant();
+        var pan = string.IsNullOrWhiteSpace(request.Pan) ? null : request.Pan.Trim().ToUpperInvariant();
+
+        var codeExists = await _dbHelper.ExecuteScalarAsync<bool>(
+            "SELECT EXISTS (SELECT 1 FROM organization_master WHERE UPPER(organization_code) = @Code);",
+            new { Code = orgCode }, cancellationToken: ct);
+        if (codeExists)
+        {
+            throw new ConflictException($"Organization code '{orgCode}' is already registered.");
+        }
+
+        if (gstin is not null)
+        {
+            var gstExists = await _dbHelper.ExecuteScalarAsync<bool>(
+                "SELECT EXISTS (SELECT 1 FROM organization_master WHERE UPPER(gstin) = @Gstin);",
+                new { Gstin = gstin }, cancellationToken: ct);
+            if (gstExists)
+            {
+                throw new ConflictException($"GSTIN '{gstin}' is already registered with another organization.");
+            }
+        }
+
+        var passwordHash = _passwordHasher.HashPassword(request.AdminPassword);
+
+        var newOrgId = await _dbHelper.ExecuteInTransactionAsync(async (_, tx) =>
+        {
+            // 1. Create Organization
+            const string orgSql = """
+                INSERT INTO organization_master (
+                    organization_code, organization_name, legal_name, gstin, pan, wdra_license_no,
+                    email, phone, address_line1, address_line2, city, state, pincode,
+                    subscription_plan, subscription_status, max_warehouses, is_active, created_by
+                )
+                VALUES (
+                    @OrgCode, @OrgName, @LegalName, @Gstin, @Pan, @WdraLicenseNo,
+                    @Email, @Phone, @AddressLine1, @AddressLine2, @City, @State, @Pincode,
+                    @Plan, 'ACTIVE', @MaxWarehouses, TRUE, @CreatedBy
+                )
+                RETURNING organization_id;
+                """;
+
+            var orgId = await _dbHelper.ExecuteScalarAsync<long>(orgSql, new
+            {
+                OrgCode = orgCode,
+                OrgName = request.OrganizationName.Trim(),
+                LegalName = request.LegalName.Trim(),
+                Gstin = gstin,
+                Pan = pan,
+                WdraLicenseNo = request.WdraLicenseNo?.Trim(),
+                Email = request.Email.Trim().ToLowerInvariant(),
+                Phone = request.Phone.Trim(),
+                AddressLine1 = request.AddressLine1.Trim(),
+                AddressLine2 = request.AddressLine2?.Trim(),
+                City = request.City.Trim(),
+                State = request.State.Trim(),
+                Pincode = request.Pincode.Trim(),
+                Plan = request.SubscriptionPlan.Trim().ToUpperInvariant(),
+                request.MaxWarehouses,
+                CreatedBy = _tenant.UserId
+            }, tx, cancellationToken: ct);
+
+            // 2. Create Standard System Roles for this Organization
+            var roleDefs = new (string Code, string Name, string Desc)[]
+            {
+                ("SUPER_ADMIN",     "Super Admin",     "Full access across organization settings and operations"),
+                ("WAREHOUSE_ADMIN", "Warehouse Admin", "Manages godowns, stacks, approvals, and receipts"),
+                ("OPERATOR",        "Operator",        "Handles gate entry, weighment, quality, lots, outward"),
+                ("ACCOUNTANT",      "Accountant",      "Manages storage charges, payments, and trader ledger"),
+                ("TRADER",          "Trader",          "Read-only portal view for own deposits and receipts")
+            };
+
+            var roleIds = new Dictionary<string, long>(StringComparer.OrdinalIgnoreCase);
+            foreach (var (rCode, rName, rDesc) in roleDefs)
+            {
+                var rId = await _dbHelper.ExecuteScalarAsync<long>("""
+                    INSERT INTO role_master (
+                        organization_id, role_code, role_name, description, is_system_role, is_active, created_by
+                    )
+                    VALUES (@OrgId, @Code, @Name, @Desc, TRUE, TRUE, NULL)
+                    RETURNING role_id;
+                    """,
+                    new { OrgId = orgId, Code = rCode, Name = rName, Desc = rDesc },
+                    tx, cancellationToken: ct);
+                roleIds[rCode] = rId;
+            }
+
+            // 3. Create Primary Organization SUPER_ADMIN User first so tenant-scoped audit FKs stay valid
+            var adminUserId = await _dbHelper.ExecuteScalarAsync<long>("""
+                INSERT INTO user_master (
+                    organization_id, role_id, username, email, mobile_no, full_name,
+                    password_hash, password_changed_on, is_email_verified, is_active, created_by
+                )
+                VALUES (
+                    @OrgId, @RoleId, @Username, @Email, @MobileNo, @FullName,
+                    @PasswordHash, NOW(), TRUE, TRUE, NULL
+                )
+                RETURNING user_id;
+                """,
+                new
+                {
+                    OrgId = orgId,
+                    RoleId = roleIds["SUPER_ADMIN"],
+                    Username = request.AdminUsername.Trim().ToLowerInvariant(),
+                    Email = request.AdminEmail.Trim().ToLowerInvariant(),
+                    MobileNo = request.AdminMobileNo.Trim(),
+                    FullName = request.AdminFullName.Trim(),
+                    PasswordHash = passwordHash
+                },
+                tx, cancellationToken: ct);
+
+            // 4. Seed Default RBAC Permission Matrix (attributed to the new org's adminUserId)
+            const string permSql = """
+                INSERT INTO role_permission (
+                    organization_id, role_id, module_code, module_name,
+                    can_view, can_create, can_edit, can_delete, can_approve, can_cancel, can_export,
+                    is_active, created_by
+                )
+                VALUES (
+                    @OrgId, @RoleId, @ModuleCode, @ModuleName,
+                    @View, @Create, @Edit, @Delete, @Approve, @Cancel, @Export,
+                    TRUE, @CreatedBy
+                );
+                """;
+
+            foreach (var (mCode, mName) in AllModules)
+            {
+                // SUPER_ADMIN gets full permissions on every module
+                await _dbHelper.ExecuteAsync(permSql, new
+                {
+                    OrgId = orgId, RoleId = roleIds["SUPER_ADMIN"], ModuleCode = mCode, ModuleName = mName,
+                    View = true, Create = true, Edit = true, Delete = true, Approve = true, Cancel = true, Export = true,
+                    CreatedBy = adminUserId
+                }, tx, cancellationToken: ct);
+            }
+
+            // WAREHOUSE_ADMIN defaults
+            var whAdminPerms = new (string Mod, bool V, bool C, bool E, bool D, bool A, bool X, bool Ex)[]
+            {
+                ("INWARD",   true, true, true, false, true, true, true),
+                ("QUALITY",  true, true, true, false, true, false, true),
+                ("LOTS",     true, true, true, false, true, false, true),
+                ("RECEIPTS", true, true, true, false, true, true, true),
+                ("OUTWARD",  true, true, true, false, true, true, true),
+                ("STOCK",    true, false, false, false, false, false, true),
+                ("REPORTS",  true, false, false, false, false, false, true)
+            };
+            foreach (var p in whAdminPerms)
+            {
+                var modName = AllModules.First(m => m.Code == p.Mod).Name;
+                await _dbHelper.ExecuteAsync(permSql, new
+                {
+                    OrgId = orgId, RoleId = roleIds["WAREHOUSE_ADMIN"], ModuleCode = p.Mod, ModuleName = modName,
+                    View = p.V, Create = p.C, Edit = p.E, Delete = p.D, Approve = p.A, Cancel = p.X, Export = p.Ex,
+                    CreatedBy = adminUserId
+                }, tx, cancellationToken: ct);
+            }
+
+            // OPERATOR defaults
+            var operatorPerms = new (string Mod, bool V, bool C, bool E, bool D, bool A, bool X, bool Ex)[]
+            {
+                ("INWARD",  true, true, true, false, false, false, true),
+                ("QUALITY", true, true, true, false, false, false, true),
+                ("LOTS",    true, true, true, false, false, false, false),
+                ("OUTWARD", true, true, false, false, false, false, false),
+                ("STOCK",   true, false, false, false, false, false, false)
+            };
+            foreach (var p in operatorPerms)
+            {
+                var modName = AllModules.First(m => m.Code == p.Mod).Name;
+                await _dbHelper.ExecuteAsync(permSql, new
+                {
+                    OrgId = orgId, RoleId = roleIds["OPERATOR"], ModuleCode = p.Mod, ModuleName = modName,
+                    View = p.V, Create = p.C, Edit = p.E, Delete = p.D, Approve = p.A, Cancel = p.X, Export = p.Ex,
+                    CreatedBy = adminUserId
+                }, tx, cancellationToken: ct);
+            }
+
+            // ACCOUNTANT defaults
+            var accountantPerms = new (string Mod, bool V, bool C, bool E, bool D, bool A, bool X, bool Ex)[]
+            {
+                ("BILLING", true, true, true, false, true, false, true),
+                ("REPORTS", true, false, false, false, false, false, true)
+            };
+            foreach (var p in accountantPerms)
+            {
+                var modName = AllModules.First(m => m.Code == p.Mod).Name;
+                await _dbHelper.ExecuteAsync(permSql, new
+                {
+                    OrgId = orgId, RoleId = roleIds["ACCOUNTANT"], ModuleCode = p.Mod, ModuleName = modName,
+                    View = p.V, Create = p.C, Edit = p.E, Delete = p.D, Approve = p.A, Cancel = p.X, Export = p.Ex,
+                    CreatedBy = adminUserId
+                }, tx, cancellationToken: ct);
+            }
+
+            // TRADER defaults (read-only own receipts)
+            await _dbHelper.ExecuteAsync(permSql, new
+            {
+                OrgId = orgId, RoleId = roleIds["TRADER"], ModuleCode = "RECEIPTS", ModuleName = "Warehouse Receipts",
+                View = true, Create = false, Edit = false, Delete = false, Approve = false, Cancel = false, Export = true,
+                CreatedBy = adminUserId
+            }, tx, cancellationToken: ct);
+
+            // 5. Seed Standard Units of Measure (ready for immediate warehouse/grain setup)
+            var units = new (string Code, string Name, decimal FactorKg, short Decimals, bool IsBase)[]
+            {
+                ("KG",     "Kilogram",          1.000m,    3, true),
+                ("QTL",    "Quintal (100 Kg)",  100.000m,  3, false),
+                ("MT",     "Metric Ton (1000)", 1000.000m, 3, false),
+                ("BAG50",  "50 Kg Bag",         50.000m,   0, false),
+                ("BAG100", "100 Kg Bag",        100.000m,  0, false)
+            };
+            foreach (var u in units)
+            {
+                await _dbHelper.ExecuteAsync("""
+                    INSERT INTO unit_master (
+                        organization_id, unit_code, unit_name, unit_category,
+                        base_factor_kg, decimal_places, is_base_unit, is_active, created_by
+                    )
+                    VALUES (
+                        @OrgId, @Code, @Name, 'WEIGHT',
+                        @FactorKg, @Decimals, @IsBase, TRUE, @CreatedBy
+                    );
+                    """,
+                    new { OrgId = orgId, u.Code, u.Name, u.FactorKg, u.Decimals, u.IsBase, CreatedBy = adminUserId },
+                    tx, cancellationToken: ct);
+            }
+
+            return orgId;
+        }, cancellationToken: ct);
+
+        return await GetOrganizationByIdAsync(newOrgId, ct);
+    }
+
+    public async Task<PlatformOrganizationDto> UpdateOrganizationAsync(
+        long orgId, UpdateOrganizationPlanRequestDto request, CancellationToken ct = default)
+    {
+        // Ensures target exists and is NOT the reserved GRAIN-PLATFORM org
+        await GetOrganizationByIdAsync(orgId, ct);
+
+        const string sql = """
+            UPDATE organization_master
+            SET organization_name = @OrgName,
+                legal_name = @LegalName,
+                email = @Email,
+                phone = @Phone,
+                subscription_plan = @Plan,
+                subscription_status = @Status,
+                max_warehouses = @MaxWarehouses,
+                is_active = @IsActive,
+                modified_by = @ModifiedBy
+            WHERE organization_id = @OrgId AND organization_code <> @PlatformCode;
+            """;
+
+        await _dbHelper.ExecuteAsync(sql, new
+        {
+            OrgName = request.OrganizationName.Trim(),
+            LegalName = request.LegalName.Trim(),
+            Email = request.Email.Trim().ToLowerInvariant(),
+            Phone = request.Phone.Trim(),
+            Plan = request.SubscriptionPlan.Trim().ToUpperInvariant(),
+            Status = request.SubscriptionStatus.Trim().ToUpperInvariant(),
+            request.MaxWarehouses,
+            request.IsActive,
+            ModifiedBy = _tenant.UserId,
+            OrgId = orgId,
+            PlatformCode = PlatformOrgCode
+        }, cancellationToken: ct);
+
+        return await GetOrganizationByIdAsync(orgId, ct);
+    }
+
+    public async Task ResetPrimaryAdminPasswordAsync(long orgId, string newPassword, CancellationToken ct = default)
+    {
+        await GetOrganizationByIdAsync(orgId, ct);
+
+        var adminUserId = await _dbHelper.ExecuteScalarAsync<long?>("""
+            SELECT u.user_id
+            FROM user_master u
+            INNER JOIN role_master r ON r.organization_id = u.organization_id AND r.role_id = u.role_id
+            WHERE u.organization_id = @OrgId AND UPPER(r.role_code) = 'SUPER_ADMIN'
+            ORDER BY u.user_id ASC
+            LIMIT 1;
+            """, new { OrgId = orgId }, cancellationToken: ct)
+            ?? throw new NotFoundException("No SUPER_ADMIN user found for this organization.");
+
+        var hash = _passwordHasher.HashPassword(newPassword);
+        await _dbHelper.ExecuteAsync("""
+            UPDATE user_master
+            SET password_hash = @Hash,
+                password_changed_on = NOW(),
+                failed_login_attempts = 0,
+                is_locked = FALSE,
+                locked_until = NULL,
+                modified_by = @ModifiedBy
+            WHERE organization_id = @OrgId AND user_id = @UserId;
+            """,
+            new { Hash = hash, ModifiedBy = adminUserId, OrgId = orgId, UserId = adminUserId },
+            cancellationToken: ct);
+    }
+}

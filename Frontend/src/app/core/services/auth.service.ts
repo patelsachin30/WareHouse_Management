@@ -48,6 +48,10 @@ export class AuthService {
     return expMs === null ? false : expMs > Date.now();
   });
 
+  readonly isPlatformAdmin = computed(() =>
+    this._user()?.roleCode?.toUpperCase() === 'PLATFORM_ADMIN'
+  );
+
   readonly isSuperAdmin = computed(() =>
     this._user()?.roleCode?.toUpperCase() === 'SUPER_ADMIN'
   );
@@ -69,7 +73,11 @@ export class AuthService {
     if (!user) {
       return false;
     }
-    if (user.roleCode?.toUpperCase() === 'SUPER_ADMIN') {
+    const role = user.roleCode?.toUpperCase();
+    if (role === 'PLATFORM_ADMIN') {
+      return false;
+    }
+    if (role === 'SUPER_ADMIN') {
       return true;
     }
     const target = moduleCode.trim().toUpperCase();

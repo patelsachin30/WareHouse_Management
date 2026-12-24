@@ -1,6 +1,6 @@
 import { Routes } from '@angular/router';
 import { authGuard, guestGuard } from './core/guards/auth.guard';
-import { permissionGuard } from './core/guards/permission.guard';
+import { permissionGuard, platformAdminGuard, tenantOnlyGuard } from './core/guards/permission.guard';
 
 export const routes: Routes = [
   {
@@ -25,7 +25,16 @@ export const routes: Routes = [
     children: [
       { path: '', redirectTo: 'dashboard', pathMatch: 'full' },
       {
+        path: 'platform/organizations',
+        canActivate: [platformAdminGuard()],
+        loadComponent: () =>
+          import('./features/platform/platform-organizations.component').then(
+            (m) => m.PlatformOrganizationsComponent
+          )
+      },
+      {
         path: 'dashboard',
+        canActivate: [tenantOnlyGuard()],
         loadComponent: () =>
           import('./features/dashboard/dashboard.component').then((m) => m.DashboardComponent)
       },

@@ -1,0 +1,56 @@
+import { HttpClient, HttpParams } from '@angular/common/http';
+import { Injectable, inject } from '@angular/core';
+import { Observable } from 'rxjs';
+import { environment } from '../../../environments/environment';
+import { ApiResponse } from '../models/api-response.model';
+import { PagedResult } from '../models/master.model';
+import {
+  OnboardOrganizationPayload,
+  PlatformOrganization,
+  PlatformSummary,
+  UpdateOrganizationPlanPayload
+} from '../models/platform.model';
+
+@Injectable({
+  providedIn: 'root'
+})
+export class PlatformService {
+  private readonly http = inject(HttpClient);
+  private readonly baseUrl = `${environment.apiBaseUrl}/platform`;
+
+  getSummary(): Observable<ApiResponse<PlatformSummary>> {
+    return this.http.get<ApiResponse<PlatformSummary>>(`${this.baseUrl}/summary`);
+  }
+
+  getOrganizations(query: {
+    search?: string;
+    subscriptionStatus?: string;
+    subscriptionPlan?: string;
+    page?: number;
+    pageSize?: number;
+  }): Observable<ApiResponse<PagedResult<PlatformOrganization>>> {
+    let params = new HttpParams()
+      .set('page', String(query.page ?? 1))
+      .set('pageSize', String(query.pageSize ?? 10));
+
+    if (query.search?.trim()) params = params.set('search', query.search.trim());
+    if (query.subscriptionStatus?.trim()) params = params.set('subscriptionStatus', query.subscriptionStatus.trim());
+    if (query.subscriptionPlan?.trim()) params = params.set('subscriptionPlan', query.subscriptionPlan.trim());
+
+    return this.http.get<ApiResponse<PagedResult<PlatformOrganization>>>(`${this.baseUrl}/organizations`, { params });
+  }
+
+  onboard(payload: OnboardOrganizationPayload): Observable<ApiResponse<PlatformOrganization>> {
+    return this.http.post<ApiResponse<PlatformOrganization>>(`${this.baseUrl}/organizations`, payload);
+  }
+
+  update(orgId: number, payload: UpdateOrganizationPlanPayload): Observable<ApiResponse<PlatformOrganization>> {
+    return this.http.put<ApiResponse<PlatformOrganization>>(`${this.baseUrl}/organizations/${orgId}`, payload);
+  }
+
+  resetAdminPassword(orgId: number, newPassword: string): Observable<ApiResponse<object>> {
+    return this.http.post<ApiResponse<object>>(`${this.baseUrl}/organizations/${orgId}/reset-admin-password`, {
+      newPassword
+    });
+  }
+}

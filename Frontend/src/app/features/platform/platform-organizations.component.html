@@ -1,0 +1,283 @@
+<div class="master-page">
+  <header class="page-header">
+    <div>
+      <h1>Platform Organizations</h1>
+      <p>Onboard new warehouse companies, manage SaaS plans, limits, and primary admin access</p>
+    </div>
+    <button mat-flat-button color="primary" (click)="openOnboard()">
+      <mat-icon>domain_add</mat-icon> Onboard Organization
+    </button>
+  </header>
+
+  <section class="summary-grid">
+    <mat-card class="kpi-card" appearance="outlined">
+      <div class="kpi-label">Total Organizations</div>
+      <div class="kpi-value">{{ summary().totalOrganizations }}</div>
+    </mat-card>
+    <mat-card class="kpi-card active" appearance="outlined">
+      <div class="kpi-label">Active Tenants</div>
+      <div class="kpi-value">{{ summary().activeOrganizations }}</div>
+    </mat-card>
+    <mat-card class="kpi-card warn" appearance="outlined">
+      <div class="kpi-label">Suspended / Inactive</div>
+      <div class="kpi-value">{{ summary().suspendedOrganizations }}</div>
+    </mat-card>
+    <mat-card class="kpi-card" appearance="outlined">
+      <div class="kpi-label">Total Warehouses / Users</div>
+      <div class="kpi-value">{{ summary().totalWarehouses }} <span class="kpi-sub">/ {{ summary().totalUsers }}</span></div>
+    </mat-card>
+  </section>
+
+  @if (errorMessage(); as err) { <div class="banner error"><mat-icon>error_outline</mat-icon><span>{{ err }}</span></div> }
+  @if (successMessage(); as msg) { <div class="banner success"><mat-icon>check_circle</mat-icon><span>{{ msg }}</span></div> }
+
+  @if (mode() === 'create') {
+    <mat-card class="form-card" appearance="outlined">
+      <mat-card-header class="form-card-header">
+        <mat-card-title>Onboard New Warehouse Organization</mat-card-title>
+        <button mat-icon-button (click)="mode.set('closed')"><mat-icon>close</mat-icon></button>
+      </mat-card-header>
+      <mat-card-content>
+        <form [formGroup]="onboardForm" (ngSubmit)="submitOnboard()" class="form-grid">
+          <div class="section-heading col-span-full">Company & Subscription Details</div>
+          <mat-form-field appearance="outline">
+            <mat-label>Organization Code *</mat-label>
+            <input matInput formControlName="organizationCode" placeholder="SHREE-AGRO" style="text-transform: uppercase" />
+            <mat-hint>Used by client on login screen</mat-hint>
+          </mat-form-field>
+          <mat-form-field appearance="outline">
+            <mat-label>Organization Name *</mat-label>
+            <input matInput formControlName="organizationName" placeholder="Shree Agro Warehousing" />
+          </mat-form-field>
+          <mat-form-field appearance="outline" class="col-span-2">
+            <mat-label>Legal Name *</mat-label>
+            <input matInput formControlName="legalName" placeholder="Shree Agro Warehousing Pvt. Ltd." />
+          </mat-form-field>
+          <mat-form-field appearance="outline"><mat-label>GSTIN</mat-label><input matInput formControlName="gstin" /></mat-form-field>
+          <mat-form-field appearance="outline"><mat-label>PAN</mat-label><input matInput formControlName="pan" /></mat-form-field>
+          <mat-form-field appearance="outline"><mat-label>WDRA License No</mat-label><input matInput formControlName="wdraLicenseNo" /></mat-form-field>
+          <mat-form-field appearance="outline"><mat-label>Company Email *</mat-label><input matInput type="email" formControlName="email" /></mat-form-field>
+          <mat-form-field appearance="outline"><mat-label>Company Phone *</mat-label><input matInput formControlName="phone" /></mat-form-field>
+          <mat-form-field appearance="outline" class="col-span-2"><mat-label>Address Line 1 *</mat-label><input matInput formControlName="addressLine1" /></mat-form-field>
+          <mat-form-field appearance="outline"><mat-label>City *</mat-label><input matInput formControlName="city" /></mat-form-field>
+          <mat-form-field appearance="outline"><mat-label>State *</mat-label><input matInput formControlName="state" /></mat-form-field>
+          <mat-form-field appearance="outline"><mat-label>Pincode *</mat-label><input matInput formControlName="pincode" /></mat-form-field>
+          <mat-form-field appearance="outline">
+            <mat-label>Subscription Plan *</mat-label>
+            <mat-select formControlName="subscriptionPlan">
+              <mat-option value="TRIAL">TRIAL</mat-option>
+              <mat-option value="STARTER">STARTER</mat-option>
+              <mat-option value="PROFESSIONAL">PROFESSIONAL</mat-option>
+              <mat-option value="ENTERPRISE">ENTERPRISE</mat-option>
+            </mat-select>
+          </mat-form-field>
+          <mat-form-field appearance="outline">
+            <mat-label>Max Warehouses *</mat-label>
+            <input matInput type="number" min="1" max="500" formControlName="maxWarehouses" />
+          </mat-form-field>
+
+          <div class="section-heading col-span-full">Primary Client Admin (SUPER_ADMIN)</div>
+          <mat-form-field appearance="outline"><mat-label>Admin Full Name *</mat-label><input matInput formControlName="adminFullName" /></mat-form-field>
+          <mat-form-field appearance="outline"><mat-label>Admin Username *</mat-label><input matInput formControlName="adminUsername" placeholder="shree_admin" /></mat-form-field>
+          <mat-form-field appearance="outline"><mat-label>Admin Email *</mat-label><input matInput type="email" formControlName="adminEmail" /></mat-form-field>
+          <mat-form-field appearance="outline"><mat-label>Admin Mobile *</mat-label><input matInput formControlName="adminMobileNo" /></mat-form-field>
+          <mat-form-field appearance="outline">
+            <mat-label>Temporary Password *</mat-label>
+            <input matInput [type]="hidePassword() ? 'password' : 'text'" formControlName="adminPassword" />
+            <button mat-icon-button matSuffix type="button" (click)="hidePassword.set(!hidePassword())">
+              <mat-icon>{{ hidePassword() ? 'visibility' : 'visibility_off' }}</mat-icon>
+            </button>
+            <mat-hint>Min 8 characters</mat-hint>
+          </mat-form-field>
+
+          <div class="form-hint-box col-span-full">
+            <mat-icon>info</mat-icon>
+            <span>Onboarding automatically provisions 5 default roles (<code>SUPER_ADMIN</code>, <code>WAREHOUSE_ADMIN</code>, <code>OPERATOR</code>, <code>ACCOUNTANT</code>, <code>TRADER</code>), full RBAC permissions, and 5 standard units (<code>KG</code>, <code>QTL</code>, <code>MT</code>, <code>BAG50</code>, <code>BAG100</code>).</span>
+          </div>
+
+          <div class="form-actions">
+            <button mat-button type="button" (click)="mode.set('closed')">Cancel</button>
+            <button mat-flat-button color="primary" type="submit" [disabled]="isSaving()">
+              {{ isSaving() ? 'Onboarding…' : 'Onboard Organization' }}
+            </button>
+          </div>
+        </form>
+      </mat-card-content>
+    </mat-card>
+  }
+
+  @if (mode() === 'edit' && selectedOrg(); as org) {
+    <mat-card class="form-card" appearance="outlined">
+      <mat-card-header class="form-card-header">
+        <mat-card-title>Manage Plan & Status — {{ org.organizationCode }}</mat-card-title>
+        <button mat-icon-button (click)="mode.set('closed')"><mat-icon>close</mat-icon></button>
+      </mat-card-header>
+      <mat-card-content>
+        <form [formGroup]="editForm" (ngSubmit)="submitEdit()" class="form-grid">
+          <mat-form-field appearance="outline"><mat-label>Organization Name *</mat-label><input matInput formControlName="organizationName" /></mat-form-field>
+          <mat-form-field appearance="outline"><mat-label>Legal Name *</mat-label><input matInput formControlName="legalName" /></mat-form-field>
+          <mat-form-field appearance="outline"><mat-label>Email *</mat-label><input matInput type="email" formControlName="email" /></mat-form-field>
+          <mat-form-field appearance="outline"><mat-label>Phone *</mat-label><input matInput formControlName="phone" /></mat-form-field>
+          <mat-form-field appearance="outline">
+            <mat-label>Subscription Plan *</mat-label>
+            <mat-select formControlName="subscriptionPlan">
+              <mat-option value="TRIAL">TRIAL</mat-option>
+              <mat-option value="STARTER">STARTER</mat-option>
+              <mat-option value="PROFESSIONAL">PROFESSIONAL</mat-option>
+              <mat-option value="ENTERPRISE">ENTERPRISE</mat-option>
+            </mat-select>
+          </mat-form-field>
+          <mat-form-field appearance="outline">
+            <mat-label>Subscription Status *</mat-label>
+            <mat-select formControlName="subscriptionStatus">
+              <mat-option value="ACTIVE">ACTIVE</mat-option>
+              <mat-option value="SUSPENDED">SUSPENDED</mat-option>
+              <mat-option value="EXPIRED">EXPIRED</mat-option>
+              <mat-option value="CANCELLED">CANCELLED</mat-option>
+            </mat-select>
+          </mat-form-field>
+          <mat-form-field appearance="outline">
+            <mat-label>Max Warehouses *</mat-label>
+            <input matInput type="number" min="1" max="500" formControlName="maxWarehouses" />
+          </mat-form-field>
+          <div class="checkbox-field">
+            <mat-checkbox formControlName="isActive">Organization Active (Allow Login)</mat-checkbox>
+          </div>
+          <div class="form-actions">
+            <button mat-button type="button" (click)="mode.set('closed')">Cancel</button>
+            <button mat-flat-button color="primary" type="submit" [disabled]="isSaving()">
+              {{ isSaving() ? 'Saving…' : 'Save Changes' }}
+            </button>
+          </div>
+        </form>
+      </mat-card-content>
+    </mat-card>
+  }
+
+  @if (mode() === 'resetPassword' && selectedOrg(); as org) {
+    <mat-card class="form-card" appearance="outlined">
+      <mat-card-header class="form-card-header">
+        <mat-card-title>Reset Primary Admin Password — {{ org.organizationCode }}</mat-card-title>
+        <button mat-icon-button (click)="mode.set('closed')"><mat-icon>close</mat-icon></button>
+      </mat-card-header>
+      <mat-card-content>
+        <form [formGroup]="resetPasswordForm" (ngSubmit)="submitResetPassword()" class="form-grid">
+          <div class="col-span-full" style="font-size: 0.9rem; color: #475569;">
+            Account: <strong>{{ org.primaryAdminUsername }}</strong> ({{ org.primaryAdminEmail }}) — resetting will also unlock the account.
+          </div>
+          <mat-form-field appearance="outline" class="col-span-2">
+            <mat-label>New Temporary Password *</mat-label>
+            <input matInput [type]="hidePassword() ? 'password' : 'text'" formControlName="newPassword" />
+            <button mat-icon-button matSuffix type="button" (click)="hidePassword.set(!hidePassword())">
+              <mat-icon>{{ hidePassword() ? 'visibility' : 'visibility_off' }}</mat-icon>
+            </button>
+            <mat-hint>Min 8 characters</mat-hint>
+          </mat-form-field>
+          <div class="form-actions">
+            <button mat-button type="button" (click)="mode.set('closed')">Cancel</button>
+            <button mat-flat-button color="primary" type="submit" [disabled]="isSaving()">
+              {{ isSaving() ? 'Resetting…' : 'Reset Password' }}
+            </button>
+          </div>
+        </form>
+      </mat-card-content>
+    </mat-card>
+  }
+
+  <div class="toolbar-card">
+    <mat-form-field appearance="outline" class="search-field" subscriptSizing="dynamic">
+      <mat-icon matPrefix>search</mat-icon>
+      <input matInput [(ngModel)]="search" placeholder="Search org code, name, city, or email…" (keyup.enter)="onSearch()" />
+    </mat-form-field>
+    <mat-form-field appearance="outline" class="filter-field" subscriptSizing="dynamic">
+      <mat-label>Plan</mat-label>
+      <mat-select [(ngModel)]="planFilter" (selectionChange)="onSearch()">
+        <mat-option value="">All Plans</mat-option>
+        <mat-option value="TRIAL">TRIAL</mat-option>
+        <mat-option value="STARTER">STARTER</mat-option>
+        <mat-option value="PROFESSIONAL">PROFESSIONAL</mat-option>
+        <mat-option value="ENTERPRISE">ENTERPRISE</mat-option>
+      </mat-select>
+    </mat-form-field>
+    <mat-form-field appearance="outline" class="filter-field" subscriptSizing="dynamic">
+      <mat-label>Status</mat-label>
+      <mat-select [(ngModel)]="statusFilter" (selectionChange)="onSearch()">
+        <mat-option value="">All</mat-option>
+        <mat-option value="ACTIVE">ACTIVE</mat-option>
+        <mat-option value="SUSPENDED">SUSPENDED</mat-option>
+        <mat-option value="EXPIRED">EXPIRED</mat-option>
+        <mat-option value="CANCELLED">CANCELLED</mat-option>
+      </mat-select>
+    </mat-form-field>
+    <button mat-stroked-button (click)="onSearch()">Search</button>
+  </div>
+
+  <mat-card class="table-card" appearance="outlined">
+    @if (isLoading()) { <mat-progress-bar mode="indeterminate"></mat-progress-bar> }
+    @if (!isLoading() && items().length === 0) {
+      <div class="empty-state"><mat-icon>corporate_fare</mat-icon><span>No client organizations found.</span></div>
+    } @else {
+      <div class="table-scroll">
+        <table mat-table [dataSource]="items()" class="full-table">
+          <ng-container matColumnDef="organizationCode">
+            <th mat-header-cell *matHeaderCellDef>Org Code</th>
+            <td mat-cell *matCellDef="let r"><span class="code-pill">{{ r.organizationCode }}</span></td>
+          </ng-container>
+          <ng-container matColumnDef="organizationName">
+            <th mat-header-cell *matHeaderCellDef>Organization</th>
+            <td mat-cell *matCellDef="let r">
+              <strong>{{ r.organizationName }}</strong>
+              <div class="sub">{{ r.legalName }}</div>
+            </td>
+          </ng-container>
+          <ng-container matColumnDef="location">
+            <th mat-header-cell *matHeaderCellDef>Location</th>
+            <td mat-cell *matCellDef="let r">
+              <div>{{ r.city }}, {{ r.state }}</div>
+              <div class="sub">Since {{ r.createdOn | date:'mediumDate' }}</div>
+            </td>
+          </ng-container>
+          <ng-container matColumnDef="plan">
+            <th mat-header-cell *matHeaderCellDef>Plan</th>
+            <td mat-cell *matCellDef="let r"><span class="plan-pill">{{ r.subscriptionPlan }}</span></td>
+          </ng-container>
+          <ng-container matColumnDef="usage">
+            <th mat-header-cell *matHeaderCellDef>Usage</th>
+            <td mat-cell *matCellDef="let r">
+              <div>{{ r.warehouseCount }} / {{ r.maxWarehouses }} WH</div>
+              <div class="sub">{{ r.userCount }} user(s)</div>
+            </td>
+          </ng-container>
+          <ng-container matColumnDef="primaryAdmin">
+            <th mat-header-cell *matHeaderCellDef>Primary Admin</th>
+            <td mat-cell *matCellDef="let r">
+              <div>{{ r.primaryAdminUsername || '—' }}</div>
+              <div class="sub">{{ r.primaryAdminEmail || '' }}</div>
+            </td>
+          </ng-container>
+          <ng-container matColumnDef="status">
+            <th mat-header-cell *matHeaderCellDef>Status</th>
+            <td mat-cell *matCellDef="let r">
+              <span class="status-badge"
+                    [class.active]="r.isActive && r.subscriptionStatus === 'ACTIVE'"
+                    [class.warn]="r.subscriptionStatus === 'SUSPENDED'"
+                    [class.inactive]="!r.isActive || r.subscriptionStatus === 'EXPIRED' || r.subscriptionStatus === 'CANCELLED'">
+                {{ r.isActive ? r.subscriptionStatus : 'INACTIVE' }}
+              </span>
+            </td>
+          </ng-container>
+          <ng-container matColumnDef="actions">
+            <th mat-header-cell *matHeaderCellDef>Actions</th>
+            <td mat-cell *matCellDef="let r">
+              <button mat-icon-button (click)="openEdit(r)" title="Edit Plan / Status"><mat-icon>edit</mat-icon></button>
+              <button mat-icon-button (click)="openResetPassword(r)" title="Reset Admin Password"><mat-icon>lock_reset</mat-icon></button>
+            </td>
+          </ng-container>
+          <tr mat-header-row *matHeaderRowDef="displayedColumns"></tr>
+          <tr mat-row *matRowDef="let row; columns: displayedColumns;"></tr>
+        </table>
+      </div>
+      <mat-paginator [length]="totalCount()" [pageSize]="pageSize" [pageIndex]="page - 1" [pageSizeOptions]="[5, 10, 25]" (page)="onPage($event)"></mat-paginator>
+    }
+  </mat-card>
+</div>

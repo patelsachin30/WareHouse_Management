@@ -74,6 +74,11 @@ export class MainLayoutComponent implements OnInit {
     if (!user) {
       return [];
     }
+    if (this.authService.isPlatformAdmin()) {
+      return [
+        { label: 'Organizations (SaaS)', icon: 'corporate_fare', route: '/platform/organizations' }
+      ];
+    }
     return this.primaryNav.filter((item) => {
       if (!item.moduleCode) {
         return true; // Dashboard always remains accessible as landing page

@@ -11,6 +11,7 @@ public interface ICurrentTenantService
     string RoleCode { get; }
     string Email { get; }
     string FullName { get; }
+    bool IsPlatformAdmin { get; }
     bool IsSuperAdmin { get; }
     bool IsAdmin { get; }
 }

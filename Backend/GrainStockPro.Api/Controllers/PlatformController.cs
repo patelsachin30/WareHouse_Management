@@ -1,0 +1,69 @@
+using GrainStockPro.Api.Common;
+using GrainStockPro.Api.DTOs;
+using GrainStockPro.Api.Managers.Interfaces;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
+
+namespace GrainStockPro.Api.Controllers;
+
+/// <summary>
+/// SaaS Platform Admin controller for onboarding and managing client warehouse organizations.
+/// Strictly restricted to PLATFORM_ADMIN users in the GRAIN-PLATFORM system organization.
+/// </summary>
+[ApiController]
+[Route("api/platform")]
+[Authorize]
+[RequirePlatformAdmin]
+public sealed class PlatformController : ControllerBase
+{
+    private readonly IPlatformManager _manager;
+
+    public PlatformController(IPlatformManager manager)
+    {
+        _manager = manager;
+    }
+
+    [HttpGet("summary")]
+    public async Task<ActionResult<ApiResponse<PlatformSummaryDto>>> GetSummary(CancellationToken ct = default)
+        => Ok(ApiResponse<PlatformSummaryDto>.Ok(await _manager.GetSummaryAsync(ct)));
+
+    [HttpGet("organizations")]
+    public async Task<ActionResult<ApiResponse<PagedResult<PlatformOrganizationDto>>>> GetOrganizations(
+        [FromQuery] string? search,
+        [FromQuery] string? subscriptionStatus,
+        [FromQuery] string? subscriptionPlan,
+        [FromQuery] int page = 1,
+        [FromQuery] int pageSize = 10,
+        CancellationToken ct = default)
+        => Ok(ApiResponse<PagedResult<PlatformOrganizationDto>>.Ok(
+            await _manager.GetOrganizationsAsync(search, subscriptionStatus, subscriptionPlan, page, pageSize, ct)));
+
+    [HttpGet("organizations/{id:long}")]
+    public async Task<ActionResult<ApiResponse<PlatformOrganizationDto>>> GetById(long id, CancellationToken ct = default)
+        => Ok(ApiResponse<PlatformOrganizationDto>.Ok(await _manager.GetOrganizationByIdAsync(id, ct)));
+
+    [HttpPost("organizations")]
+    public async Task<ActionResult<ApiResponse<PlatformOrganizationDto>>> Onboard(
+        [FromBody] OnboardOrganizationRequestDto request, CancellationToken ct = default)
+    {
+        var org = await _manager.OnboardOrganizationAsync(request, ct);
+        return StatusCode(
+            StatusCodes.Status201Created,
+            ApiResponse<PlatformOrganizationDto>.Ok(org, $"Organization '{org.OrganizationCode}' onboarded successfully with default roles, permissions, units, and admin account."));
+    }
+
+    [HttpPut("organizations/{id:long}")]
+    public async Task<ActionResult<ApiResponse<PlatformOrganizationDto>>> Update(
+        long id, [FromBody] UpdateOrganizationPlanRequestDto request, CancellationToken ct = default)
+        => Ok(ApiResponse<PlatformOrganizationDto>.Ok(
+            await _manager.UpdateOrganizationAsync(id, request, ct),
+            "Organization details updated successfully."));
+
+    [HttpPost("organizations/{id:long}/reset-admin-password")]
+    public async Task<ActionResult<ApiResponse<object>>> ResetAdminPassword(
+        long id, [FromBody] ResetOrgAdminPasswordRequestDto request, CancellationToken ct = default)
+    {
+        await _manager.ResetPrimaryAdminPasswordAsync(id, request.NewPassword, ct);
+        return Ok(ApiResponse<object>.Ok(new { }, "Primary admin password reset and account unlocked."));
+    }
+}

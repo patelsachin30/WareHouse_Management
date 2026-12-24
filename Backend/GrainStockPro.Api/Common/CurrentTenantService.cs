@@ -35,6 +35,9 @@ public sealed class CurrentTenantService : ICurrentTenantService
 
     public string FullName => GetClaim(ClaimTypesConstants.FullName);
 
+    public bool IsPlatformAdmin =>
+        string.Equals(RoleCode, "PLATFORM_ADMIN", StringComparison.OrdinalIgnoreCase);
+
     public bool IsSuperAdmin =>
         string.Equals(RoleCode, "SUPER_ADMIN", StringComparison.OrdinalIgnoreCase);
 

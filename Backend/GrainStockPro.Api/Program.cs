@@ -55,6 +55,7 @@ builder.Services.AddScoped<IStockManager, StockManager>();
 builder.Services.AddScoped<IOutwardManager, OutwardManager>();
 builder.Services.AddScoped<IBillingManager, BillingManager>();
 builder.Services.AddScoped<IReportManager, ReportManager>();
+builder.Services.AddScoped<IPlatformManager, PlatformManager>();
 
 // Register Controllers
 builder.Services.AddControllers();
