@@ -25,6 +25,11 @@ public sealed class TradersController : ControllerBase
     public async Task<ActionResult<ApiResponse<IReadOnlyList<LookupItemDto>>>> GetLookup(CancellationToken ct = default)
         => Ok(ApiResponse<IReadOnlyList<LookupItemDto>>.Ok(await _manager.GetLookupAsync(ct)));
 
+    [HttpGet("next-code")]
+    [RequirePermission("MASTERS", PermissionAction.Create)]
+    public async Task<ActionResult<ApiResponse<string>>> GetNextCode([FromQuery] string? traderType = "TRADER", CancellationToken ct = default)
+        => Ok(ApiResponse<string>.Ok(await _manager.GetNextCodeAsync(traderType, ct)));
+
     [HttpGet("{id:long}")]
     [RequirePermission("MASTERS", PermissionAction.View)]
     public async Task<ActionResult<ApiResponse<TraderDto>>> GetById(long id, CancellationToken ct = default)

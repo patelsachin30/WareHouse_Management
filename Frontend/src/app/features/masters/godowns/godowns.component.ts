@@ -53,7 +53,7 @@ export class GodownsComponent implements OnInit {
 
   protected readonly form = this.fb.nonNullable.group({
     warehouseId: [0, [Validators.required, Validators.min(1)]],
-    godownCode: ['', [Validators.required, Validators.maxLength(30)]],
+    godownCode: ['', [Validators.maxLength(30)]],
     godownName: ['', [Validators.required, Validators.maxLength(150)]],
     godownType: ['COVERED' as 'COVERED' | 'OPEN_PLINTH' | 'SILO' | 'COLD_STORAGE', [Validators.required]],
     lengthFt: [null as number | null],
@@ -64,6 +64,8 @@ export class GodownsComponent implements OnInit {
     isFumigated: [false],
     lastFumigationDate: ['']
   });
+
+  private codeRequestSeq = 0;
 
   ngOnInit(): void {
     this.masterService.getLookup('warehouses').subscribe({ next: (res) => this.warehouses.set(res.data || []), error: () => undefined });
@@ -89,12 +91,38 @@ export class GodownsComponent implements OnInit {
 
   protected openCreate(): void {
     this.selectedId.set(null); this.formMode.set('create'); this.form.enable();
+    const defaultWhId = this.warehouses()[0]?.id ?? 0;
     this.form.reset({
-      warehouseId: 0, godownCode: '', godownName: '', godownType: 'COVERED',
+      warehouseId: defaultWhId, godownCode: '', godownName: '', godownType: 'COVERED',
       lengthFt: null, widthFt: null, heightFt: null, totalCapacity: 0,
       capacityUnitId: 0, isFumigated: false, lastFumigationDate: ''
     });
     this.errorMessage.set(null); this.successMessage.set(null);
+    if (defaultWhId > 0) {
+      this.fetchNextCode(defaultWhId);
+    }
+  }
+
+  protected onFormWarehouseChange(warehouseId: number): void {
+    if (this.formMode() === 'create') {
+      this.fetchNextCode(warehouseId);
+    }
+  }
+
+  private fetchNextCode(warehouseId: number): void {
+    if (!warehouseId) {
+      this.form.controls.godownCode.setValue('');
+      return;
+    }
+    const seq = ++this.codeRequestSeq;
+    this.masterService.getNextCode('godowns', { warehouseId }).subscribe({
+      next: (res) => {
+        if (seq === this.codeRequestSeq && this.formMode() === 'create') {
+          this.form.controls.godownCode.setValue(res.data || '');
+        }
+      },
+      error: () => undefined
+    });
   }
 
   protected openRecord(row: GodownDto, mode: 'edit' | 'view'): void {

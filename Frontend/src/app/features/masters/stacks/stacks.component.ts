@@ -56,7 +56,7 @@ export class StacksComponent implements OnInit {
   protected readonly form = this.fb.nonNullable.group({
     warehouseId: [0, [Validators.required, Validators.min(1)]],
     godownId: [0, [Validators.required, Validators.min(1)]],
-    stackCode: ['', [Validators.required, Validators.maxLength(30)]],
+    stackCode: ['', [Validators.maxLength(30)]],
     stackName: ['', [Validators.required, Validators.maxLength(100)]],
     rowNo: [''],
     columnNo: [''],
@@ -65,6 +65,8 @@ export class StacksComponent implements OnInit {
     capacityUnitId: [0, [Validators.required, Validators.min(1)]],
     stackStatus: ['EMPTY' as 'EMPTY' | 'PARTIAL' | 'FULL' | 'BLOCKED' | 'FUMIGATION', [Validators.required]]
   });
+
+  private codeRequestSeq = 0;
 
   ngOnInit(): void {
     this.masterService.getLookup('warehouses').subscribe({ next: (res) => this.warehouses.set(res.data || []), error: () => undefined });
@@ -81,7 +83,16 @@ export class StacksComponent implements OnInit {
 
   protected onFormWarehouseChange(warehouseId: number): void {
     this.form.controls.godownId.setValue(0);
-    this.loadFormGodowns(warehouseId);
+    if (this.formMode() === 'create') {
+      this.form.controls.stackCode.setValue('');
+    }
+    this.loadFormGodowns(warehouseId, this.formMode() === 'create');
+  }
+
+  protected onFormGodownChange(godownId: number): void {
+    if (this.formMode() === 'create') {
+      this.fetchNextCode(godownId);
+    }
   }
 
   private loadFilterGodowns(warehouseId: number | null): void {
@@ -89,10 +100,36 @@ export class StacksComponent implements OnInit {
       .subscribe({ next: (res) => this.godownsFilterList.set(res.data || []), error: () => undefined });
   }
 
-  private loadFormGodowns(warehouseId: number | null): void {
+  private loadFormGodowns(warehouseId: number | null, autoSelectFirst = false): void {
     if (!warehouseId) { this.godownsFormList.set([]); return; }
     this.masterService.getLookup('godowns', { warehouseId })
-      .subscribe({ next: (res) => this.godownsFormList.set(res.data || []), error: () => undefined });
+      .subscribe({
+        next: (res) => {
+          const list = res.data || [];
+          this.godownsFormList.set(list);
+          if (autoSelectFirst && this.formMode() === 'create' && list.length > 0) {
+            this.form.controls.godownId.setValue(list[0].id);
+            this.fetchNextCode(list[0].id);
+          }
+        },
+        error: () => undefined
+      });
+  }
+
+  private fetchNextCode(godownId: number): void {
+    if (!godownId) {
+      this.form.controls.stackCode.setValue('');
+      return;
+    }
+    const seq = ++this.codeRequestSeq;
+    this.masterService.getNextCode('stacks', { godownId }).subscribe({
+      next: (res) => {
+        if (seq === this.codeRequestSeq && this.formMode() === 'create') {
+          this.form.controls.stackCode.setValue(res.data || '');
+        }
+      },
+      error: () => undefined
+    });
   }
 
   protected load(): void {
@@ -114,11 +151,15 @@ export class StacksComponent implements OnInit {
 
   protected openCreate(): void {
     this.selectedId.set(null); this.formMode.set('create'); this.form.enable(); this.godownsFormList.set([]);
+    const defaultWhId = this.warehouses()[0]?.id ?? 0;
     this.form.reset({
-      warehouseId: 0, godownId: 0, stackCode: '', stackName: '', rowNo: '', columnNo: '',
+      warehouseId: defaultWhId, godownId: 0, stackCode: '', stackName: '', rowNo: '', columnNo: '',
       maxBags: 1000, maxWeight: 500, capacityUnitId: 0, stackStatus: 'EMPTY'
     });
     this.errorMessage.set(null); this.successMessage.set(null);
+    if (defaultWhId > 0) {
+      this.loadFormGodowns(defaultWhId, true);
+    }
   }
 
   protected openRecord(row: StackDto, mode: 'edit' | 'view'): void {

@@ -15,7 +15,12 @@
       </mat-card-header>
       <mat-card-content>
         <form [formGroup]="form" (ngSubmit)="save()" class="form-grid">
-          <mat-form-field appearance="outline"><mat-label>Warehouse Code *</mat-label><input matInput formControlName="warehouseCode" /></mat-form-field>
+          <mat-form-field appearance="outline">
+            <mat-label>Warehouse Code</mat-label>
+            <input matInput formControlName="warehouseCode" [readonly]="true" tabindex="-1" placeholder="Auto-generated" />
+            <mat-icon matSuffix style="font-size:16px;height:16px;width:16px;opacity:0.6" title="Auto-generated (read-only)">lock</mat-icon>
+            <mat-hint>Auto-generated (read-only)</mat-hint>
+          </mat-form-field>
           <mat-form-field appearance="outline"><mat-label>Warehouse Name *</mat-label><input matInput formControlName="warehouseName" /></mat-form-field>
           <mat-form-field appearance="outline"><mat-label>WDRA Reg No</mat-label><input matInput formControlName="wdraRegNo" /></mat-form-field>
           <mat-form-field appearance="outline"><mat-label>License Valid Till</mat-label><input matInput type="date" formControlName="licenseValidTill" /></mat-form-field>

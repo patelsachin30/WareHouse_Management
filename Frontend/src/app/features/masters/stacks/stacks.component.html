@@ -23,11 +23,16 @@
           </mat-form-field>
           <mat-form-field appearance="outline">
             <mat-label>Godown *</mat-label>
-            <mat-select formControlName="godownId">
+            <mat-select formControlName="godownId" (selectionChange)="onFormGodownChange($event.value)">
               @for (g of godownsFormList(); track g.id) { <mat-option [value]="g.id">{{ g.name }} ({{ g.code }})</mat-option> }
             </mat-select>
           </mat-form-field>
-          <mat-form-field appearance="outline"><mat-label>Stack Code *</mat-label><input matInput formControlName="stackCode" placeholder="A-S01" /></mat-form-field>
+          <mat-form-field appearance="outline">
+            <mat-label>Stack Code</mat-label>
+            <input matInput formControlName="stackCode" [readonly]="true" tabindex="-1" placeholder="Auto-generated" />
+            <mat-icon matSuffix style="font-size:16px;height:16px;width:16px;opacity:0.6" title="Auto-generated (read-only)">lock</mat-icon>
+            <mat-hint>Auto-generated per godown</mat-hint>
+          </mat-form-field>
           <mat-form-field appearance="outline"><mat-label>Stack Name *</mat-label><input matInput formControlName="stackName" /></mat-form-field>
           <mat-form-field appearance="outline"><mat-label>Row No</mat-label><input matInput formControlName="rowNo" placeholder="R1" /></mat-form-field>
           <mat-form-field appearance="outline"><mat-label>Column No</mat-label><input matInput formControlName="columnNo" placeholder="C1" /></mat-form-field>

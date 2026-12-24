@@ -24,6 +24,11 @@ public sealed class StacksController : ControllerBase
     public async Task<ActionResult<ApiResponse<IReadOnlyList<LookupItemDto>>>> GetLookup([FromQuery] long? godownId, CancellationToken ct = default)
         => Ok(ApiResponse<IReadOnlyList<LookupItemDto>>.Ok(await _manager.GetLookupAsync(godownId, ct)));
 
+    [HttpGet("next-code")]
+    [RequirePermission("MASTERS", PermissionAction.Create)]
+    public async Task<ActionResult<ApiResponse<string>>> GetNextCode([FromQuery] long godownId, CancellationToken ct = default)
+        => Ok(ApiResponse<string>.Ok(await _manager.GetNextCodeAsync(godownId, ct)));
+
     [HttpGet("{id:long}")]
     public async Task<ActionResult<ApiResponse<StackDto>>> GetById(long id, CancellationToken ct = default)
         => Ok(ApiResponse<StackDto>.Ok(await _manager.GetByIdAsync(id, ct)));

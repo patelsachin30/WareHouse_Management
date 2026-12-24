@@ -24,6 +24,11 @@ public sealed class GodownsController : ControllerBase
     public async Task<ActionResult<ApiResponse<IReadOnlyList<LookupItemDto>>>> GetLookup([FromQuery] long? warehouseId, CancellationToken ct = default)
         => Ok(ApiResponse<IReadOnlyList<LookupItemDto>>.Ok(await _manager.GetLookupAsync(warehouseId, ct)));
 
+    [HttpGet("next-code")]
+    [RequirePermission("MASTERS", PermissionAction.Create)]
+    public async Task<ActionResult<ApiResponse<string>>> GetNextCode([FromQuery] long warehouseId, CancellationToken ct = default)
+        => Ok(ApiResponse<string>.Ok(await _manager.GetNextCodeAsync(warehouseId, ct)));
+
     [HttpGet("{id:long}")]
     public async Task<ActionResult<ApiResponse<GodownDto>>> GetById(long id, CancellationToken ct = default)
         => Ok(ApiResponse<GodownDto>.Ok(await _manager.GetByIdAsync(id, ct)));

@@ -77,6 +77,9 @@ public sealed class TraderManager : ITraderManager
         return _dbHelper.QueryAsync<LookupItemDto>(sql, new { OrgId = _tenant.OrganizationId }, cancellationToken: ct);
     }
 
+    public Task<string> GetNextCodeAsync(string? traderType, CancellationToken ct = default)
+        => MasterCodeGenerator.GenerateTraderCodeAsync(_dbHelper, _tenant.OrganizationId, traderType, null, ct);
+
     public async Task<TraderDto> GetByIdAsync(long id, CancellationToken ct = default)
     {
         const string sql = """
@@ -96,12 +99,13 @@ public sealed class TraderManager : ITraderManager
     public async Task<TraderDto> CreateAsync(SaveTraderRequestDto request, CancellationToken ct = default)
     {
         var orgId = _tenant.OrganizationId;
-        var code = request.TraderCode.Trim().ToUpperInvariant();
         var gstin = string.IsNullOrWhiteSpace(request.Gstin) ? null : request.Gstin.Trim().ToUpperInvariant();
-        await EnsureNoDuplicatesAsync(orgId, code, gstin, null, ct);
+        await EnsureNoDuplicateGstinAsync(orgId, gstin, null, ct);
 
         var newId = await _dbHelper.ExecuteInTransactionAsync(async (_, tx) =>
         {
+            var code = await MasterCodeGenerator.GenerateTraderCodeAsync(_dbHelper, orgId, request.TraderType, tx, ct);
+
             const string sql = """
                 INSERT INTO trader_master (
                     organization_id, trader_code, trader_type, business_name, contact_person,
@@ -203,16 +207,14 @@ public sealed class TraderManager : ITraderManager
     public async Task<TraderDto> UpdateAsync(long id, SaveTraderRequestDto request, CancellationToken ct = default)
     {
         var orgId = _tenant.OrganizationId;
-        var code = request.TraderCode.Trim().ToUpperInvariant();
         var gstin = string.IsNullOrWhiteSpace(request.Gstin) ? null : request.Gstin.Trim().ToUpperInvariant();
 
         await GetByIdAsync(id, ct);
-        await EnsureNoDuplicatesAsync(orgId, code, gstin, id, ct);
+        await EnsureNoDuplicateGstinAsync(orgId, gstin, id, ct);
 
         const string sql = """
             UPDATE trader_master
-            SET trader_code = @TraderCode,
-                trader_type = @TraderType,
+            SET trader_type = @TraderType,
                 business_name = @BusinessName,
                 contact_person = @ContactPerson,
                 mobile_no = @MobileNo,
@@ -238,7 +240,6 @@ public sealed class TraderManager : ITraderManager
 
         await _dbHelper.ExecuteAsync(sql, new
         {
-            TraderCode = code,
             request.TraderType,
             BusinessName = request.BusinessName.Trim(),
             ContactPerson = request.ContactPerson.Trim(),
@@ -296,21 +297,8 @@ public sealed class TraderManager : ITraderManager
         return await GetByIdAsync(id, ct);
     }
 
-    private async Task EnsureNoDuplicatesAsync(long orgId, string code, string? gstin, long? excludeId, CancellationToken ct)
+    private async Task EnsureNoDuplicateGstinAsync(long orgId, string? gstin, long? excludeId, CancellationToken ct)
     {
-        const string codeSql = """
-            SELECT EXISTS (
-                SELECT 1 FROM trader_master
-                WHERE organization_id = @OrgId
-                  AND UPPER(trader_code) = @Code
-                  AND (@ExcludeId::BIGINT IS NULL OR trader_id <> @ExcludeId)
-            );
-            """;
-        if (await _dbHelper.ExecuteScalarAsync<bool>(codeSql, new { OrgId = orgId, Code = code, ExcludeId = excludeId }, cancellationToken: ct))
-        {
-            throw new ConflictException($"Trader code '{code}' already exists in your organization.");
-        }
-
         if (!string.IsNullOrWhiteSpace(gstin))
         {
             const string gstSql = """

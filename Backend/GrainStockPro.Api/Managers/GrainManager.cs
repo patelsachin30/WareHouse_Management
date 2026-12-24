@@ -65,6 +65,9 @@ public sealed class GrainManager : IGrainManager
         return _dbHelper.QueryAsync<LookupItemDto>(sql, new { OrgId = _tenant.OrganizationId }, cancellationToken: ct);
     }
 
+    public Task<string> GetNextCodeAsync(CancellationToken ct = default)
+        => MasterCodeGenerator.GenerateGrainCodeAsync(_dbHelper, _tenant.OrganizationId, null, ct);
+
     public async Task<GrainDto> GetByIdAsync(long id, CancellationToken ct = default)
     {
         const string sql = """
@@ -85,42 +88,46 @@ public sealed class GrainManager : IGrainManager
     public async Task<GrainDto> CreateAsync(SaveGrainRequestDto request, CancellationToken ct = default)
     {
         var orgId = _tenant.OrganizationId;
-        var code = request.GrainCode.Trim().ToUpperInvariant();
         var name = request.GrainName.Trim();
 
         await EnsureUnitExistsAsync(orgId, request.DefaultUnitId, ct);
-        await EnsureNoDuplicateAsync(orgId, code, name, null, ct);
+        await EnsureNoDuplicateNameAsync(orgId, name, null, ct);
 
-        const string sql = """
-            INSERT INTO grain_master (
-                organization_id, grain_code, grain_name, variety_name, hsn_code, default_unit_id,
-                standard_bag_weight, max_allowed_moisture_pct, max_foreign_matter_pct,
-                max_damaged_grain_pct, default_monthly_rate, gst_pct, shelf_life_days, is_active, created_by
-            )
-            VALUES (
-                @OrgId, @GrainCode, @GrainName, @VarietyName, @HsnCode, @DefaultUnitId,
-                @StandardBagWeight, @MaxAllowedMoisturePct, @MaxForeignMatterPct,
-                @MaxDamagedGrainPct, @DefaultMonthlyRate, @GstPct, @ShelfLifeDays, TRUE, @UserId
-            )
-            RETURNING grain_id;
-            """;
-
-        var newId = await _dbHelper.ExecuteScalarAsync<long>(sql, new
+        var newId = await _dbHelper.ExecuteInTransactionAsync(async (_, tx) =>
         {
-            OrgId = orgId,
-            GrainCode = code,
-            GrainName = name,
-            VarietyName = request.VarietyName?.Trim(),
-            HsnCode = request.HsnCode?.Trim(),
-            request.DefaultUnitId,
-            request.StandardBagWeight,
-            request.MaxAllowedMoisturePct,
-            request.MaxForeignMatterPct,
-            request.MaxDamagedGrainPct,
-            request.DefaultMonthlyRate,
-            request.GstPct,
-            request.ShelfLifeDays,
-            UserId = _tenant.UserId
+            var code = await MasterCodeGenerator.GenerateGrainCodeAsync(_dbHelper, orgId, tx, ct);
+
+            const string sql = """
+                INSERT INTO grain_master (
+                    organization_id, grain_code, grain_name, variety_name, hsn_code, default_unit_id,
+                    standard_bag_weight, max_allowed_moisture_pct, max_foreign_matter_pct,
+                    max_damaged_grain_pct, default_monthly_rate, gst_pct, shelf_life_days, is_active, created_by
+                )
+                VALUES (
+                    @OrgId, @GrainCode, @GrainName, @VarietyName, @HsnCode, @DefaultUnitId,
+                    @StandardBagWeight, @MaxAllowedMoisturePct, @MaxForeignMatterPct,
+                    @MaxDamagedGrainPct, @DefaultMonthlyRate, @GstPct, @ShelfLifeDays, TRUE, @UserId
+                )
+                RETURNING grain_id;
+                """;
+
+            return await _dbHelper.ExecuteScalarAsync<long>(sql, new
+            {
+                OrgId = orgId,
+                GrainCode = code,
+                GrainName = name,
+                VarietyName = request.VarietyName?.Trim(),
+                HsnCode = request.HsnCode?.Trim(),
+                request.DefaultUnitId,
+                request.StandardBagWeight,
+                request.MaxAllowedMoisturePct,
+                request.MaxForeignMatterPct,
+                request.MaxDamagedGrainPct,
+                request.DefaultMonthlyRate,
+                request.GstPct,
+                request.ShelfLifeDays,
+                UserId = _tenant.UserId
+            }, tx, cancellationToken: ct);
         }, cancellationToken: ct);
 
         return await GetByIdAsync(newId, ct);
@@ -129,17 +136,15 @@ public sealed class GrainManager : IGrainManager
     public async Task<GrainDto> UpdateAsync(long id, SaveGrainRequestDto request, CancellationToken ct = default)
     {
         var orgId = _tenant.OrganizationId;
-        var code = request.GrainCode.Trim().ToUpperInvariant();
         var name = request.GrainName.Trim();
 
         await GetByIdAsync(id, ct);
         await EnsureUnitExistsAsync(orgId, request.DefaultUnitId, ct);
-        await EnsureNoDuplicateAsync(orgId, code, name, id, ct);
+        await EnsureNoDuplicateNameAsync(orgId, name, id, ct);
 
         const string sql = """
             UPDATE grain_master
-            SET grain_code = @GrainCode,
-                grain_name = @GrainName,
+            SET grain_name = @GrainName,
                 variety_name = @VarietyName,
                 hsn_code = @HsnCode,
                 default_unit_id = @DefaultUnitId,
@@ -156,7 +161,6 @@ public sealed class GrainManager : IGrainManager
 
         await _dbHelper.ExecuteAsync(sql, new
         {
-            GrainCode = code,
             GrainName = name,
             VarietyName = request.VarietyName?.Trim(),
             HsnCode = request.HsnCode?.Trim(),
@@ -209,21 +213,20 @@ public sealed class GrainManager : IGrainManager
         }
     }
 
-    private async Task EnsureNoDuplicateAsync(long orgId, string code, string name, long? excludeId, CancellationToken ct)
+    private async Task EnsureNoDuplicateNameAsync(long orgId, string name, long? excludeId, CancellationToken ct)
     {
         const string sql = """
-            SELECT grain_code, grain_name
-            FROM grain_master
-            WHERE organization_id = @OrgId
-              AND (UPPER(grain_code) = @Code OR LOWER(grain_name) = LOWER(@Name))
-              AND (@ExcludeId::BIGINT IS NULL OR grain_id <> @ExcludeId)
-            LIMIT 1;
+            SELECT EXISTS (
+                SELECT 1
+                FROM grain_master
+                WHERE organization_id = @OrgId
+                  AND LOWER(grain_name) = LOWER(@Name)
+                  AND (@ExcludeId::BIGINT IS NULL OR grain_id <> @ExcludeId)
+            );
             """;
-        var dup = await _dbHelper.QueryFirstOrDefaultAsync<(string GrainCode, string GrainName)?>(
-            sql, new { OrgId = orgId, Code = code, Name = name, ExcludeId = excludeId }, cancellationToken: ct);
-        if (dup is not null)
+        if (await _dbHelper.ExecuteScalarAsync<bool>(sql, new { OrgId = orgId, Name = name, ExcludeId = excludeId }, cancellationToken: ct))
         {
-            throw new ConflictException($"Grain with code '{code}' or name '{name}' already exists in your organization.");
+            throw new ConflictException($"Grain with name '{name}' already exists in your organization.");
         }
     }
 }

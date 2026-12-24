@@ -49,7 +49,7 @@ export class TradersComponent implements OnInit {
   protected pageSize = 10;
 
   protected readonly form = this.fb.nonNullable.group({
-    traderCode: ['', [Validators.required, Validators.maxLength(30)]],
+    traderCode: ['', [Validators.maxLength(30)]],
     traderType: ['TRADER' as 'TRADER' | 'FARMER' | 'FPO' | 'MILLER' | 'CORPORATE', [Validators.required]],
     businessName: ['', [Validators.required, Validators.maxLength(200)]],
     contactPerson: ['', [Validators.required, Validators.maxLength(150)]],
@@ -72,6 +72,8 @@ export class TradersComponent implements OnInit {
     openingBalance: [0, [Validators.required]],
     kycStatus: ['PENDING' as 'PENDING' | 'VERIFIED' | 'REJECTED', [Validators.required]]
   });
+
+  private codeRequestSeq = 0;
 
   ngOnInit(): void { this.load(); }
 
@@ -100,6 +102,25 @@ export class TradersComponent implements OnInit {
       bankName: '', bankAccountNo: '', bankIfsc: '', creditLimit: 0, openingBalance: 0, kycStatus: 'PENDING'
     });
     this.errorMessage.set(null); this.successMessage.set(null);
+    this.fetchNextCode('TRADER');
+  }
+
+  protected onTraderTypeChange(traderType: string): void {
+    if (this.formMode() === 'create') {
+      this.fetchNextCode(traderType);
+    }
+  }
+
+  private fetchNextCode(traderType: string): void {
+    const seq = ++this.codeRequestSeq;
+    this.masterService.getNextCode('traders', { traderType }).subscribe({
+      next: (res) => {
+        if (seq === this.codeRequestSeq && this.formMode() === 'create') {
+          this.form.controls.traderCode.setValue(res.data || '');
+        }
+      },
+      error: () => undefined
+    });
   }
 
   protected openRecord(row: TraderDto, mode: 'edit' | 'view'): void {

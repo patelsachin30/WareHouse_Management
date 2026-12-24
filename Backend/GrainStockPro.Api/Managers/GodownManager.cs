@@ -74,6 +74,9 @@ public sealed class GodownManager : IGodownManager
             sql, new { OrgId = _tenant.OrganizationId, WarehouseId = warehouseId }, cancellationToken: ct);
     }
 
+    public Task<string> GetNextCodeAsync(long warehouseId, CancellationToken ct = default)
+        => MasterCodeGenerator.GenerateGodownCodeAsync(_dbHelper, _tenant.OrganizationId, warehouseId, null, ct);
+
     public async Task<GodownDto> GetByIdAsync(long id, CancellationToken ct = default)
     {
         const string sql = """
@@ -98,39 +101,42 @@ public sealed class GodownManager : IGodownManager
     public async Task<GodownDto> CreateAsync(SaveGodownRequestDto request, CancellationToken ct = default)
     {
         var orgId = _tenant.OrganizationId;
-        var code = request.GodownCode.Trim().ToUpperInvariant();
         await EnsureDependenciesAndCapacityAsync(orgId, request.WarehouseId, request.CapacityUnitId, request.TotalCapacity, null, ct);
-        await EnsureNoDuplicateCodeAsync(orgId, request.WarehouseId, code, null, ct);
 
-        const string sql = """
-            INSERT INTO godown_master (
-                organization_id, warehouse_id, godown_code, godown_name, godown_type,
-                length_ft, width_ft, height_ft, total_capacity, occupied_capacity,
-                capacity_unit_id, is_fumigated, last_fumigation_date, is_active, created_by
-            )
-            VALUES (
-                @OrgId, @WarehouseId, @GodownCode, @GodownName, @GodownType,
-                @LengthFt, @WidthFt, @HeightFt, @TotalCapacity, 0.000,
-                @CapacityUnitId, @IsFumigated, @LastFumigationDate, TRUE, @UserId
-            )
-            RETURNING godown_id;
-            """;
-
-        var newId = await _dbHelper.ExecuteScalarAsync<long>(sql, new
+        var newId = await _dbHelper.ExecuteInTransactionAsync(async (_, tx) =>
         {
-            OrgId = orgId,
-            request.WarehouseId,
-            GodownCode = code,
-            GodownName = request.GodownName.Trim(),
-            request.GodownType,
-            request.LengthFt,
-            request.WidthFt,
-            request.HeightFt,
-            request.TotalCapacity,
-            request.CapacityUnitId,
-            request.IsFumigated,
-            request.LastFumigationDate,
-            UserId = _tenant.UserId
+            var code = await MasterCodeGenerator.GenerateGodownCodeAsync(_dbHelper, orgId, request.WarehouseId, tx, ct);
+
+            const string sql = """
+                INSERT INTO godown_master (
+                    organization_id, warehouse_id, godown_code, godown_name, godown_type,
+                    length_ft, width_ft, height_ft, total_capacity, occupied_capacity,
+                    capacity_unit_id, is_fumigated, last_fumigation_date, is_active, created_by
+                )
+                VALUES (
+                    @OrgId, @WarehouseId, @GodownCode, @GodownName, @GodownType,
+                    @LengthFt, @WidthFt, @HeightFt, @TotalCapacity, 0.000,
+                    @CapacityUnitId, @IsFumigated, @LastFumigationDate, TRUE, @UserId
+                )
+                RETURNING godown_id;
+                """;
+
+            return await _dbHelper.ExecuteScalarAsync<long>(sql, new
+            {
+                OrgId = orgId,
+                request.WarehouseId,
+                GodownCode = code,
+                GodownName = request.GodownName.Trim(),
+                request.GodownType,
+                request.LengthFt,
+                request.WidthFt,
+                request.HeightFt,
+                request.TotalCapacity,
+                request.CapacityUnitId,
+                request.IsFumigated,
+                request.LastFumigationDate,
+                UserId = _tenant.UserId
+            }, tx, cancellationToken: ct);
         }, cancellationToken: ct);
 
         return await GetByIdAsync(newId, ct);
@@ -139,7 +145,6 @@ public sealed class GodownManager : IGodownManager
     public async Task<GodownDto> UpdateAsync(long id, SaveGodownRequestDto request, CancellationToken ct = default)
     {
         var orgId = _tenant.OrganizationId;
-        var code = request.GodownCode.Trim().ToUpperInvariant();
         var existing = await GetByIdAsync(id, ct);
 
         if (request.TotalCapacity < existing.OccupiedCapacity)
@@ -152,12 +157,11 @@ public sealed class GodownManager : IGodownManager
         }
 
         await EnsureDependenciesAndCapacityAsync(orgId, request.WarehouseId, request.CapacityUnitId, request.TotalCapacity, id, ct);
-        await EnsureNoDuplicateCodeAsync(orgId, request.WarehouseId, code, id, ct);
+        await EnsureNoDuplicateCodeAsync(orgId, request.WarehouseId, existing.GodownCode, id, ct);
 
         const string sql = """
             UPDATE godown_master
             SET warehouse_id = @WarehouseId,
-                godown_code = @GodownCode,
                 godown_name = @GodownName,
                 godown_type = @GodownType,
                 length_ft = @LengthFt,
@@ -174,7 +178,6 @@ public sealed class GodownManager : IGodownManager
         await _dbHelper.ExecuteAsync(sql, new
         {
             request.WarehouseId,
-            GodownCode = code,
             GodownName = request.GodownName.Trim(),
             request.GodownType,
             request.LengthFt,

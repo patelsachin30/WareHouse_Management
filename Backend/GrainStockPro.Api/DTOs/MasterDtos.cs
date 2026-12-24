@@ -73,8 +73,8 @@ public sealed class GrainDto
 
 public sealed class SaveGrainRequestDto
 {
-    [Required, MaxLength(30)]
-    public string GrainCode { get; init; } = string.Empty;
+    [MaxLength(30)]
+    public string? GrainCode { get; init; }
 
     [Required, MaxLength(100)]
     public string GrainName { get; init; } = string.Empty;
@@ -141,8 +141,8 @@ public sealed class WarehouseDto
 
 public sealed class SaveWarehouseRequestDto
 {
-    [Required, MaxLength(30)]
-    public string WarehouseCode { get; init; } = string.Empty;
+    [MaxLength(30)]
+    public string? WarehouseCode { get; init; }
 
     [Required, MaxLength(150)]
     public string WarehouseName { get; init; } = string.Empty;
@@ -214,8 +214,8 @@ public sealed class SaveGodownRequestDto
     [Range(1, long.MaxValue)]
     public long WarehouseId { get; init; }
 
-    [Required, MaxLength(30)]
-    public string GodownCode { get; init; } = string.Empty;
+    [MaxLength(30)]
+    public string? GodownCode { get; init; }
 
     [Required, MaxLength(150)]
     public string GodownName { get; init; } = string.Empty;
@@ -278,8 +278,8 @@ public sealed class SaveStackRequestDto
     [Range(1, long.MaxValue)]
     public long GodownId { get; init; }
 
-    [Required, MaxLength(30)]
-    public string StackCode { get; init; } = string.Empty;
+    [MaxLength(30)]
+    public string? StackCode { get; init; }
 
     [Required, MaxLength(100)]
     public string StackName { get; init; } = string.Empty;
@@ -341,8 +341,8 @@ public sealed class TraderDto
 
 public sealed class SaveTraderRequestDto
 {
-    [Required, MaxLength(30)]
-    public string TraderCode { get; init; } = string.Empty;
+    [MaxLength(30)]
+    public string? TraderCode { get; init; }
 
     [Required, RegularExpression("^(TRADER|FARMER|FPO|MILLER|CORPORATE)$")]
     public string TraderType { get; init; } = "TRADER";

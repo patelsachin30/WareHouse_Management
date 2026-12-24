@@ -50,6 +50,18 @@ export class MasterService {
     return this.http.get<ApiResponse<LookupItem[]>>(`${this.apiBase}/${resource}/lookup`, { params });
   }
 
+  getNextCode(resource: string, extra?: Record<string, string | number>): Observable<ApiResponse<string>> {
+    let params = new HttpParams();
+    if (extra) {
+      Object.entries(extra).forEach(([k, v]) => {
+        if (v !== null && v !== undefined && v !== '') {
+          params = params.set(k, String(v));
+        }
+      });
+    }
+    return this.http.get<ApiResponse<string>>(`${this.apiBase}/${resource}/next-code`, { params });
+  }
+
   create<T>(resource: string, payload: unknown): Observable<ApiResponse<T>> {
     return this.http.post<ApiResponse<T>>(`${this.apiBase}/${resource}`, payload);
   }

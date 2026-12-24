@@ -52,7 +52,7 @@ export class WarehousesComponent implements OnInit {
   protected pageSize = 10;
 
   protected readonly form = this.fb.nonNullable.group({
-    warehouseCode: ['', [Validators.required, Validators.maxLength(30)]],
+    warehouseCode: ['', [Validators.maxLength(30)]],
     warehouseName: ['', [Validators.required, Validators.maxLength(150)]],
     wdraRegNo: [''],
     licenseValidTill: [''],
@@ -96,6 +96,14 @@ export class WarehousesComponent implements OnInit {
       totalCapacity: 0, capacityUnitId: 0
     });
     this.errorMessage.set(null); this.successMessage.set(null);
+    this.masterService.getNextCode('warehouses').subscribe({
+      next: (res) => {
+        if (this.formMode() === 'create') {
+          this.form.controls.warehouseCode.setValue(res.data || '');
+        }
+      },
+      error: () => undefined
+    });
   }
 
   protected openRecord(row: WarehouseDto, mode: 'edit' | 'view'): void {

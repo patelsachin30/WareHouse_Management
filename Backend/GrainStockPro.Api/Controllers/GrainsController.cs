@@ -24,6 +24,11 @@ public sealed class GrainsController : ControllerBase
     public async Task<ActionResult<ApiResponse<IReadOnlyList<LookupItemDto>>>> GetLookup(CancellationToken ct = default)
         => Ok(ApiResponse<IReadOnlyList<LookupItemDto>>.Ok(await _manager.GetLookupAsync(ct)));
 
+    [HttpGet("next-code")]
+    [RequirePermission("MASTERS", PermissionAction.Create)]
+    public async Task<ActionResult<ApiResponse<string>>> GetNextCode(CancellationToken ct = default)
+        => Ok(ApiResponse<string>.Ok(await _manager.GetNextCodeAsync(ct)));
+
     [HttpGet("{id:long}")]
     public async Task<ActionResult<ApiResponse<GrainDto>>> GetById(long id, CancellationToken ct = default)
         => Ok(ApiResponse<GrainDto>.Ok(await _manager.GetByIdAsync(id, ct)));

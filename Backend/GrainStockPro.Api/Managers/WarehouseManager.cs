@@ -69,6 +69,9 @@ public sealed class WarehouseManager : IWarehouseManager
         return _dbHelper.QueryAsync<LookupItemDto>(sql, new { OrgId = _tenant.OrganizationId }, cancellationToken: ct);
     }
 
+    public Task<string> GetNextCodeAsync(CancellationToken ct = default)
+        => MasterCodeGenerator.GenerateWarehouseCodeAsync(_dbHelper, _tenant.OrganizationId, null, ct);
+
     public async Task<WarehouseDto> GetByIdAsync(long id, CancellationToken ct = default)
     {
         const string sql = """
@@ -93,42 +96,45 @@ public sealed class WarehouseManager : IWarehouseManager
     public async Task<WarehouseDto> CreateAsync(SaveWarehouseRequestDto request, CancellationToken ct = default)
     {
         var orgId = _tenant.OrganizationId;
-        var code = request.WarehouseCode.Trim().ToUpperInvariant();
-        await EnsureNoDuplicateCodeAsync(orgId, code, null, ct);
         await EnsureDependenciesExistAsync(orgId, request.CapacityUnitId, request.ManagerUserId, ct);
 
-        const string sql = """
-            INSERT INTO warehouse_master (
-                organization_id, warehouse_code, warehouse_name, wdra_reg_no, license_valid_till,
-                manager_user_id, contact_phone, address_line1, address_line2, city, district,
-                state, pincode, total_capacity, capacity_unit_id, is_active, created_by
-            )
-            VALUES (
-                @OrgId, @WarehouseCode, @WarehouseName, @WdraRegNo, @LicenseValidTill,
-                @ManagerUserId, @ContactPhone, @AddressLine1, @AddressLine2, @City, @District,
-                @State, @Pincode, @TotalCapacity, @CapacityUnitId, TRUE, @UserId
-            )
-            RETURNING warehouse_id;
-            """;
-
-        var newId = await _dbHelper.ExecuteScalarAsync<long>(sql, new
+        var newId = await _dbHelper.ExecuteInTransactionAsync(async (_, tx) =>
         {
-            OrgId = orgId,
-            WarehouseCode = code,
-            WarehouseName = request.WarehouseName.Trim(),
-            WdraRegNo = request.WdraRegNo?.Trim(),
-            request.LicenseValidTill,
-            request.ManagerUserId,
-            ContactPhone = request.ContactPhone?.Trim(),
-            AddressLine1 = request.AddressLine1.Trim(),
-            AddressLine2 = request.AddressLine2?.Trim(),
-            City = request.City.Trim(),
-            District = request.District?.Trim(),
-            State = request.State.Trim(),
-            Pincode = request.Pincode.Trim(),
-            request.TotalCapacity,
-            request.CapacityUnitId,
-            UserId = _tenant.UserId
+            var code = await MasterCodeGenerator.GenerateWarehouseCodeAsync(_dbHelper, orgId, tx, ct);
+
+            const string sql = """
+                INSERT INTO warehouse_master (
+                    organization_id, warehouse_code, warehouse_name, wdra_reg_no, license_valid_till,
+                    manager_user_id, contact_phone, address_line1, address_line2, city, district,
+                    state, pincode, total_capacity, capacity_unit_id, is_active, created_by
+                )
+                VALUES (
+                    @OrgId, @WarehouseCode, @WarehouseName, @WdraRegNo, @LicenseValidTill,
+                    @ManagerUserId, @ContactPhone, @AddressLine1, @AddressLine2, @City, @District,
+                    @State, @Pincode, @TotalCapacity, @CapacityUnitId, TRUE, @UserId
+                )
+                RETURNING warehouse_id;
+                """;
+
+            return await _dbHelper.ExecuteScalarAsync<long>(sql, new
+            {
+                OrgId = orgId,
+                WarehouseCode = code,
+                WarehouseName = request.WarehouseName.Trim(),
+                WdraRegNo = request.WdraRegNo?.Trim(),
+                request.LicenseValidTill,
+                request.ManagerUserId,
+                ContactPhone = request.ContactPhone?.Trim(),
+                AddressLine1 = request.AddressLine1.Trim(),
+                AddressLine2 = request.AddressLine2?.Trim(),
+                City = request.City.Trim(),
+                District = request.District?.Trim(),
+                State = request.State.Trim(),
+                Pincode = request.Pincode.Trim(),
+                request.TotalCapacity,
+                request.CapacityUnitId,
+                UserId = _tenant.UserId
+            }, tx, cancellationToken: ct);
         }, cancellationToken: ct);
 
         return await GetByIdAsync(newId, ct);
@@ -137,15 +143,12 @@ public sealed class WarehouseManager : IWarehouseManager
     public async Task<WarehouseDto> UpdateAsync(long id, SaveWarehouseRequestDto request, CancellationToken ct = default)
     {
         var orgId = _tenant.OrganizationId;
-        var code = request.WarehouseCode.Trim().ToUpperInvariant();
         await GetByIdAsync(id, ct);
-        await EnsureNoDuplicateCodeAsync(orgId, code, id, ct);
         await EnsureDependenciesExistAsync(orgId, request.CapacityUnitId, request.ManagerUserId, ct);
 
         const string sql = """
             UPDATE warehouse_master
-            SET warehouse_code = @WarehouseCode,
-                warehouse_name = @WarehouseName,
+            SET warehouse_name = @WarehouseName,
                 wdra_reg_no = @WdraRegNo,
                 license_valid_till = @LicenseValidTill,
                 manager_user_id = @ManagerUserId,
@@ -164,7 +167,6 @@ public sealed class WarehouseManager : IWarehouseManager
 
         await _dbHelper.ExecuteAsync(sql, new
         {
-            WarehouseCode = code,
             WarehouseName = request.WarehouseName.Trim(),
             WdraRegNo = request.WdraRegNo?.Trim(),
             request.LicenseValidTill,
@@ -212,22 +214,6 @@ public sealed class WarehouseManager : IWarehouseManager
             sql, new { IsActive = isActive, UserId = _tenant.UserId, OrgId = orgId, Id = id }, cancellationToken: ct);
         if (affected == 0) throw new NotFoundException("Warehouse not found in your organization.");
         return await GetByIdAsync(id, ct);
-    }
-
-    private async Task EnsureNoDuplicateCodeAsync(long orgId, string code, long? excludeId, CancellationToken ct)
-    {
-        const string sql = """
-            SELECT EXISTS (
-                SELECT 1 FROM warehouse_master
-                WHERE organization_id = @OrgId
-                  AND UPPER(warehouse_code) = @Code
-                  AND (@ExcludeId::BIGINT IS NULL OR warehouse_id <> @ExcludeId)
-            );
-            """;
-        if (await _dbHelper.ExecuteScalarAsync<bool>(sql, new { OrgId = orgId, Code = code, ExcludeId = excludeId }, cancellationToken: ct))
-        {
-            throw new ConflictException($"Warehouse code '{code}' already exists in your organization.");
-        }
     }
 
     private async Task EnsureDependenciesExistAsync(long orgId, long unitId, long? managerUserId, CancellationToken ct)

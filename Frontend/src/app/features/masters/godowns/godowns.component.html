@@ -17,11 +17,16 @@
         <form [formGroup]="form" (ngSubmit)="save()" class="form-grid">
           <mat-form-field appearance="outline">
             <mat-label>Warehouse *</mat-label>
-            <mat-select formControlName="warehouseId">
+            <mat-select formControlName="warehouseId" (selectionChange)="onFormWarehouseChange($event.value)">
               @for (w of warehouses(); track w.id) { <mat-option [value]="w.id">{{ w.name }} ({{ w.code }})</mat-option> }
             </mat-select>
           </mat-form-field>
-          <mat-form-field appearance="outline"><mat-label>Godown Code *</mat-label><input matInput formControlName="godownCode" placeholder="GD-A" /></mat-form-field>
+          <mat-form-field appearance="outline">
+            <mat-label>Godown Code</mat-label>
+            <input matInput formControlName="godownCode" [readonly]="true" tabindex="-1" placeholder="Auto-generated" />
+            <mat-icon matSuffix style="font-size:16px;height:16px;width:16px;opacity:0.6" title="Auto-generated (read-only)">lock</mat-icon>
+            <mat-hint>Auto-generated per warehouse</mat-hint>
+          </mat-form-field>
           <mat-form-field appearance="outline"><mat-label>Godown Name *</mat-label><input matInput formControlName="godownName" /></mat-form-field>
           <mat-form-field appearance="outline">
             <mat-label>Type *</mat-label>

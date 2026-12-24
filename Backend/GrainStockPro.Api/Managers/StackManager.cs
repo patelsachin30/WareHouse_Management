@@ -75,6 +75,9 @@ public sealed class StackManager : IStackManager
             sql, new { OrgId = _tenant.OrganizationId, GodownId = godownId }, cancellationToken: ct);
     }
 
+    public Task<string> GetNextCodeAsync(long godownId, CancellationToken ct = default)
+        => MasterCodeGenerator.GenerateStackCodeAsync(_dbHelper, _tenant.OrganizationId, godownId, null, ct);
+
     public async Task<StackDto> GetByIdAsync(long id, CancellationToken ct = default)
     {
         const string sql = """
@@ -98,42 +101,45 @@ public sealed class StackManager : IStackManager
     public async Task<StackDto> CreateAsync(SaveStackRequestDto request, CancellationToken ct = default)
     {
         var orgId = _tenant.OrganizationId;
-        var code = request.StackCode.Trim().ToUpperInvariant();
         if (request.StackStatus is "FULL" or "PARTIAL")
         {
             throw new AppException("A new empty stack cannot be initialized with status FULL or PARTIAL.");
         }
         await EnsureHierarchyAndCapacityAsync(orgId, request.WarehouseId, request.GodownId, request.CapacityUnitId, request.MaxWeight, null, ct);
-        await EnsureNoDuplicateCodeAsync(orgId, request.GodownId, code, null, ct);
 
-        const string sql = """
-            INSERT INTO stack_master (
-                organization_id, warehouse_id, godown_id, stack_code, stack_name,
-                row_no, column_no, max_bags, max_weight, current_bags, current_weight,
-                capacity_unit_id, stack_status, is_active, created_by
-            )
-            VALUES (
-                @OrgId, @WarehouseId, @GodownId, @StackCode, @StackName,
-                @RowNo, @ColumnNo, @MaxBags, @MaxWeight, 0, 0.000,
-                @CapacityUnitId, @StackStatus, TRUE, @UserId
-            )
-            RETURNING stack_id;
-            """;
-
-        var newId = await _dbHelper.ExecuteScalarAsync<long>(sql, new
+        var newId = await _dbHelper.ExecuteInTransactionAsync(async (_, tx) =>
         {
-            OrgId = orgId,
-            request.WarehouseId,
-            request.GodownId,
-            StackCode = code,
-            StackName = request.StackName.Trim(),
-            RowNo = request.RowNo?.Trim(),
-            ColumnNo = request.ColumnNo?.Trim(),
-            request.MaxBags,
-            request.MaxWeight,
-            request.CapacityUnitId,
-            request.StackStatus,
-            UserId = _tenant.UserId
+            var code = await MasterCodeGenerator.GenerateStackCodeAsync(_dbHelper, orgId, request.GodownId, tx, ct);
+
+            const string sql = """
+                INSERT INTO stack_master (
+                    organization_id, warehouse_id, godown_id, stack_code, stack_name,
+                    row_no, column_no, max_bags, max_weight, current_bags, current_weight,
+                    capacity_unit_id, stack_status, is_active, created_by
+                )
+                VALUES (
+                    @OrgId, @WarehouseId, @GodownId, @StackCode, @StackName,
+                    @RowNo, @ColumnNo, @MaxBags, @MaxWeight, 0, 0.000,
+                    @CapacityUnitId, @StackStatus, TRUE, @UserId
+                )
+                RETURNING stack_id;
+                """;
+
+            return await _dbHelper.ExecuteScalarAsync<long>(sql, new
+            {
+                OrgId = orgId,
+                request.WarehouseId,
+                request.GodownId,
+                StackCode = code,
+                StackName = request.StackName.Trim(),
+                RowNo = request.RowNo?.Trim(),
+                ColumnNo = request.ColumnNo?.Trim(),
+                request.MaxBags,
+                request.MaxWeight,
+                request.CapacityUnitId,
+                request.StackStatus,
+                UserId = _tenant.UserId
+            }, tx, cancellationToken: ct);
         }, cancellationToken: ct);
 
         return await GetByIdAsync(newId, ct);
@@ -142,7 +148,6 @@ public sealed class StackManager : IStackManager
     public async Task<StackDto> UpdateAsync(long id, SaveStackRequestDto request, CancellationToken ct = default)
     {
         var orgId = _tenant.OrganizationId;
-        var code = request.StackCode.Trim().ToUpperInvariant();
         var existing = await GetByIdAsync(id, ct);
 
         if (request.MaxBags < existing.CurrentBags)
@@ -163,13 +168,12 @@ public sealed class StackManager : IStackManager
         }
 
         await EnsureHierarchyAndCapacityAsync(orgId, request.WarehouseId, request.GodownId, request.CapacityUnitId, request.MaxWeight, id, ct);
-        await EnsureNoDuplicateCodeAsync(orgId, request.GodownId, code, id, ct);
+        await EnsureNoDuplicateCodeAsync(orgId, request.GodownId, existing.StackCode, id, ct);
 
         const string sql = """
             UPDATE stack_master
             SET warehouse_id = @WarehouseId,
                 godown_id = @GodownId,
-                stack_code = @StackCode,
                 stack_name = @StackName,
                 row_no = @RowNo,
                 column_no = @ColumnNo,
@@ -185,7 +189,6 @@ public sealed class StackManager : IStackManager
         {
             request.WarehouseId,
             request.GodownId,
-            StackCode = code,
             StackName = request.StackName.Trim(),
             RowNo = request.RowNo?.Trim(),
             ColumnNo = request.ColumnNo?.Trim(),

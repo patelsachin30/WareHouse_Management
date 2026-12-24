@@ -49,7 +49,7 @@ export class GrainsComponent implements OnInit {
   protected pageSize = 10;
 
   protected readonly form = this.fb.nonNullable.group({
-    grainCode: ['', [Validators.required, Validators.maxLength(30)]],
+    grainCode: ['', [Validators.maxLength(30)]],
     grainName: ['', [Validators.required, Validators.maxLength(100)]],
     varietyName: [''],
     hsnCode: [''],
@@ -95,6 +95,14 @@ export class GrainsComponent implements OnInit {
       maxDamagedGrainPct: 3, defaultMonthlyRate: 0, gstPct: 0, shelfLifeDays: 365
     });
     this.errorMessage.set(null); this.successMessage.set(null);
+    this.masterService.getNextCode('grains').subscribe({
+      next: (res) => {
+        if (this.formMode() === 'create') {
+          this.form.controls.grainCode.setValue(res.data || '');
+        }
+      },
+      error: () => undefined
+    });
   }
 
   protected openRecord(row: GrainDto, mode: 'edit' | 'view'): void {
