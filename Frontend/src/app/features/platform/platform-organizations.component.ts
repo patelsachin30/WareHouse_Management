@@ -211,12 +211,37 @@ export class PlatformOrganizationsComponent implements OnInit {
     const plan = this.plans().find((p) => p.planCode === planCode);
     if (!plan) return;
     this.onboardForm.controls.maxWarehouses.setValue(plan.defaultMaxWarehouses);
+    this.onboardForm.controls.subscriptionExpiresOn.setValue(this.computeExpiryDate(plan.durationDays));
   }
 
   protected onPlanSelectedForEdit(planCode: string): void {
     const plan = this.plans().find((p) => p.planCode === planCode);
     if (!plan) return;
+    const org = this.selectedOrg();
+    if (org && org.subscriptionPlan.toUpperCase() === planCode.toUpperCase()) {
+      this.editForm.controls.maxWarehouses.setValue(org.maxWarehouses);
+      this.editForm.controls.subscriptionExpiresOn.setValue(org.subscriptionExpiresOn || '');
+      return;
+    }
     this.editForm.controls.maxWarehouses.setValue(plan.defaultMaxWarehouses);
+    this.editForm.controls.subscriptionExpiresOn.setValue(this.computeExpiryDate(plan.durationDays));
+  }
+
+  protected selectedOnboardPlanDuration(): number | null {
+    const code = this.onboardForm.controls.subscriptionPlan.value;
+    return this.plans().find((p) => p.planCode === code)?.durationDays ?? null;
+  }
+
+  protected selectedEditPlanDuration(): number | null {
+    const code = this.editForm.controls.subscriptionPlan.value;
+    return this.plans().find((p) => p.planCode === code)?.durationDays ?? null;
+  }
+
+  private computeExpiryDate(durationDays: number): string {
+    // Match backend IST (UTC+05:30) date calculation
+    const nowIst = new Date(Date.now() + 330 * 60 * 1000);
+    nowIst.setUTCDate(nowIst.getUTCDate() + durationDays);
+    return nowIst.toISOString().slice(0, 10);
   }
 
   protected editPlanOptions(): SubscriptionPlan[] {
@@ -236,7 +261,7 @@ export class PlatformOrganizationsComponent implements OnInit {
       gstin: '', pan: '', wdraLicenseNo: '', email: '', phone: '',
       addressLine1: '', addressLine2: '', city: '', state: '', pincode: '',
       subscriptionPlan: defaultPlan?.planCode || 'STARTER',
-      subscriptionExpiresOn: '',
+      subscriptionExpiresOn: defaultPlan ? this.computeExpiryDate(defaultPlan.durationDays) : '',
       maxWarehouses: defaultPlan?.defaultMaxWarehouses ?? 1,
       adminFullName: '', adminUsername: '', adminEmail: '', adminMobileNo: '', adminPassword: ''
     });

@@ -214,7 +214,9 @@ public sealed class PlatformManager : IPlatformManager
         }
 
         var planCode = request.SubscriptionPlan.Trim().ToUpperInvariant();
-        await EnsurePlanExistsAsync(planCode, requireActive: true, ct);
+        var selectedPlan = await GetActivePlanOrThrowAsync(planCode, requireActive: true, ct);
+        var todayIst = DateOnly.FromDateTime(DateTime.UtcNow.AddMinutes(330));
+        var computedExpiresOn = todayIst.AddDays(selectedPlan.DurationDays);
 
         var passwordHash = _passwordHasher.HashPassword(request.AdminPassword);
 
@@ -253,7 +255,7 @@ public sealed class PlatformManager : IPlatformManager
                 State = request.State.Trim(),
                 Pincode = request.Pincode.Trim(),
                 Plan = planCode,
-                ExpiresOn = request.SubscriptionExpiresOn,
+                ExpiresOn = computedExpiresOn,
                 request.MaxWarehouses,
                 CreatedBy = _tenant.UserId
             }, tx, cancellationToken: ct);
@@ -437,7 +439,9 @@ public sealed class PlatformManager : IPlatformManager
         var existing = await GetOrganizationByIdAsync(orgId, ct);
         var planCode = request.SubscriptionPlan.Trim().ToUpperInvariant();
         var planChanged = !string.Equals(existing.SubscriptionPlan, planCode, StringComparison.OrdinalIgnoreCase);
-        await EnsurePlanExistsAsync(planCode, requireActive: planChanged, ct);
+        var selectedPlan = await GetActivePlanOrThrowAsync(planCode, requireActive: planChanged, ct);
+        var todayIst = DateOnly.FromDateTime(DateTime.UtcNow.AddMinutes(330));
+        var expiresOn = planChanged ? todayIst.AddDays(selectedPlan.DurationDays) : existing.SubscriptionExpiresOn;
 
         const string sql = """
             UPDATE organization_master
@@ -462,7 +466,7 @@ public sealed class PlatformManager : IPlatformManager
             Phone = request.Phone.Trim(),
             Plan = planCode,
             Status = request.SubscriptionStatus.Trim().ToUpperInvariant(),
-            ExpiresOn = request.SubscriptionExpiresOn,
+            ExpiresOn = expiresOn,
             request.MaxWarehouses,
             request.IsActive,
             ModifiedBy = _tenant.UserId,
@@ -635,18 +639,19 @@ public sealed class PlatformManager : IPlatformManager
             ?? throw new NotFoundException("Subscription plan not found.");
     }
 
-    private async Task EnsurePlanExistsAsync(string planCode, bool requireActive, CancellationToken ct)
+    private async Task<(bool IsActive, int DurationDays)> GetActivePlanOrThrowAsync(string planCode, bool requireActive, CancellationToken ct)
     {
-        var isActive = await _dbHelper.ExecuteScalarAsync<bool?>(
-            "SELECT is_active FROM subscription_plan_master WHERE UPPER(plan_code) = @Code LIMIT 1;",
+        var plan = await _dbHelper.QueryFirstOrDefaultAsync<(bool IsActive, int DurationDays)?>(
+            "SELECT is_active, duration_days FROM subscription_plan_master WHERE UPPER(plan_code) = @Code LIMIT 1;",
             new { Code = planCode }, cancellationToken: ct);
-        if (isActive is null)
+        if (plan is null)
         {
             throw new AppException($"Subscription plan '{planCode}' does not exist.");
         }
-        if (requireActive && isActive == false)
+        if (requireActive && !plan.Value.IsActive)
         {
             throw new AppException($"Subscription plan '{planCode}' is inactive and cannot be assigned.");
         }
+        return plan.Value;
     }
 }

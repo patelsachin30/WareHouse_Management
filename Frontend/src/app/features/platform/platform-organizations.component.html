@@ -84,9 +84,10 @@
                   <mat-hint>Enforced automatically on warehouse creation</mat-hint>
                 </mat-form-field>
                 <mat-form-field appearance="outline">
-                  <mat-label>Expiry Date (Optional)</mat-label>
-                  <input matInput type="date" formControlName="subscriptionExpiresOn" />
-                  <mat-hint>Leave blank for no expiry</mat-hint>
+                  <mat-label>Expiry Date (Auto)</mat-label>
+                  <input matInput type="date" formControlName="subscriptionExpiresOn" [readonly]="true" tabindex="-1" style="pointer-events: none;" />
+                  <mat-icon matSuffix style="font-size:16px;height:16px;width:16px;opacity:0.6" title="Auto-calculated from plan duration">lock</mat-icon>
+                  <mat-hint>Auto-calculated ({{ selectedOnboardPlanDuration() ?? '—' }} days from today)</mat-hint>
                 </mat-form-field>
 
                 <div class="section-heading col-span-full">Primary Client Admin (SUPER_ADMIN)</div>
@@ -153,9 +154,10 @@
                   <input matInput type="number" min="1" max="500" formControlName="maxWarehouses" />
                 </mat-form-field>
                 <mat-form-field appearance="outline">
-                  <mat-label>Expiry Date (Optional)</mat-label>
-                  <input matInput type="date" formControlName="subscriptionExpiresOn" />
-                  <mat-hint>Login auto-blocks after expiry</mat-hint>
+                  <mat-label>Expiry Date (Auto)</mat-label>
+                  <input matInput type="date" formControlName="subscriptionExpiresOn" [readonly]="true" tabindex="-1" style="pointer-events: none;" />
+                  <mat-icon matSuffix style="font-size:16px;height:16px;width:16px;opacity:0.6" title="Auto-calculated when plan changes">lock</mat-icon>
+                  <mat-hint>Auto-set to {{ selectedEditPlanDuration() ?? '—' }} days when plan changes</mat-hint>
                 </mat-form-field>
                 <div class="checkbox-field">
                   <mat-checkbox formControlName="isActive">Organization Active (Allow Login)</mat-checkbox>
