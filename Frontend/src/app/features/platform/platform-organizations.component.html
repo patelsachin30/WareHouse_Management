@@ -329,7 +329,114 @@
       </div>
     </mat-tab>
 
-    <!-- TAB 2: SUBSCRIPTION PLANS -->
+    <!-- TAB 2: WAREHOUSE STOCK & VACANCY -->
+    <mat-tab label="Warehouse Stock">
+      <div class="tab-content">
+        <div class="stock-kpi-strip">
+          <div class="stock-kpi">
+            <span>Total Capacity</span>
+            <strong>{{ totalStockCapQtl() | number:'1.3-3' }} QTL</strong>
+          </div>
+          <div class="stock-kpi occupied">
+            <span>Occupied Stock</span>
+            <strong>{{ totalStockOccupiedQtl() | number:'1.3-3' }} QTL</strong>
+          </div>
+          <div class="stock-kpi available">
+            <span>Available / Khali</span>
+            <strong>{{ totalStockAvailableQtl() | number:'1.3-3' }} QTL</strong>
+          </div>
+          <div class="stock-kpi">
+            <span>Overall Occupancy</span>
+            <strong>{{ overallUtilizationPct() | number:'1.2-2' }}%</strong>
+          </div>
+        </div>
+
+        <div class="toolbar-card">
+          <mat-form-field appearance="outline" class="search-field" subscriptSizing="dynamic">
+            <mat-icon matPrefix>search</mat-icon>
+            <input matInput [(ngModel)]="stockSearch" placeholder="Search org, warehouse code, name, or city…" (keyup.enter)="loadWarehouseStock()" />
+          </mat-form-field>
+          <mat-form-field appearance="outline" class="filter-field" subscriptSizing="dynamic">
+            <mat-label>Organization</mat-label>
+            <mat-select [(ngModel)]="stockOrgFilter" (selectionChange)="loadWarehouseStock()">
+              <mat-option [value]="null">All Organizations</mat-option>
+              @for (o of items(); track o.organizationId) {
+                <mat-option [value]="o.organizationId">{{ o.organizationName }} ({{ o.organizationCode }})</mat-option>
+              }
+            </mat-select>
+          </mat-form-field>
+          <button mat-stroked-button (click)="loadWarehouseStock()"><mat-icon>refresh</mat-icon> Refresh</button>
+        </div>
+
+        <mat-card class="table-card" appearance="outlined">
+          @if (isLoadingStock()) { <mat-progress-bar mode="indeterminate"></mat-progress-bar> }
+          @if (!isLoadingStock() && warehouseStock().length === 0) {
+            <div class="empty-state"><mat-icon>warehouse</mat-icon><span>No warehouses found.</span></div>
+          } @else {
+            <div class="table-scroll">
+              <table mat-table [dataSource]="warehouseStock()" class="full-table">
+                <ng-container matColumnDef="organization">
+                  <th mat-header-cell *matHeaderCellDef>Organization</th>
+                  <td mat-cell *matCellDef="let w">
+                    <strong>{{ w.organizationName }}</strong>
+                    <div class="sub">{{ w.organizationCode }}</div>
+                  </td>
+                </ng-container>
+                <ng-container matColumnDef="warehouse">
+                  <th mat-header-cell *matHeaderCellDef>Warehouse</th>
+                  <td mat-cell *matCellDef="let w">
+                    <div><span class="code-pill">{{ w.warehouseCode }}</span> {{ w.warehouseName }}</div>
+                    <div class="sub">{{ w.city }}, {{ w.state }}</div>
+                  </td>
+                </ng-container>
+                <ng-container matColumnDef="totalCapacityQtl">
+                  <th mat-header-cell *matHeaderCellDef>Total Cap (QTL)</th>
+                  <td mat-cell *matCellDef="let w">{{ w.totalCapacityQtl | number:'1.3-3' }}</td>
+                </ng-container>
+                <ng-container matColumnDef="occupiedStockQtl">
+                  <th mat-header-cell *matHeaderCellDef>Stock (QTL)</th>
+                  <td mat-cell *matCellDef="let w"><strong class="occ-text">{{ w.occupiedStockQtl | number:'1.3-3' }}</strong></td>
+                </ng-container>
+                <ng-container matColumnDef="availableCapacityQtl">
+                  <th mat-header-cell *matHeaderCellDef>Khali / Available</th>
+                  <td mat-cell *matCellDef="let w"><strong class="avail-text">{{ w.availableCapacityQtl | number:'1.3-3' }}</strong></td>
+                </ng-container>
+                <ng-container matColumnDef="utilization">
+                  <th mat-header-cell *matHeaderCellDef>Occupancy</th>
+                  <td mat-cell *matCellDef="let w" style="min-width: 140px;">
+                    <div class="util-wrap">
+                      <mat-progress-bar mode="determinate"
+                                        [value]="w.utilizationPct > 100 ? 100 : w.utilizationPct"
+                                        [color]="w.utilizationPct >= 90 ? 'warn' : 'primary'">
+                      </mat-progress-bar>
+                      <span class="sub">{{ w.utilizationPct | number:'1.2-2' }}%</span>
+                    </div>
+                  </td>
+                </ng-container>
+                <ng-container matColumnDef="structure">
+                  <th mat-header-cell *matHeaderCellDef>Godowns / Stacks / Lots</th>
+                  <td mat-cell *matCellDef="let w">
+                    {{ w.godownCount }} GD · {{ w.stackCount }} ST · {{ w.activeLotCount }} Lot(s)
+                  </td>
+                </ng-container>
+                <ng-container matColumnDef="status">
+                  <th mat-header-cell *matHeaderCellDef>Status</th>
+                  <td mat-cell *matCellDef="let w">
+                    <span class="status-badge" [class.active]="w.isActive" [class.inactive]="!w.isActive">
+                      {{ w.isActive ? 'Active' : 'Inactive' }}
+                    </span>
+                  </td>
+                </ng-container>
+                <tr mat-header-row *matHeaderRowDef="stockColumns"></tr>
+                <tr mat-row *matRowDef="let row; columns: stockColumns;"></tr>
+              </table>
+            </div>
+          }
+        </mat-card>
+      </div>
+    </mat-tab>
+
+    <!-- TAB 3: SUBSCRIPTION PLANS -->
     <mat-tab label="Subscription Plans">
       <div class="tab-content">
         <div class="tab-action-bar">

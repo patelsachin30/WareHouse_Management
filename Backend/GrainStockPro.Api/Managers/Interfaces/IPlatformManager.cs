@@ -22,4 +22,7 @@ public interface IPlatformManager
 
     Task<PagedResult<PlatformAuditLogDto>> GetAuditLogsAsync(
         string? actionType, string? search, int page, int pageSize, CancellationToken ct = default);
+
+    Task<IReadOnlyList<PlatformWarehouseStockDto>> GetWarehouseStockAsync(
+        long? organizationId, string? search, CancellationToken ct = default);
 }

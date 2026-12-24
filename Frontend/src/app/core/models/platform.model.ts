@@ -107,3 +107,22 @@ export interface PlatformAuditLog {
   performedByEmail?: string | null;
   performedOn: string;
 }
+
+export interface PlatformWarehouseStock {
+  organizationId: number;
+  organizationCode: string;
+  organizationName: string;
+  warehouseId: number;
+  warehouseCode: string;
+  warehouseName: string;
+  city: string;
+  state: string;
+  isActive: boolean;
+  godownCount: number;
+  stackCount: number;
+  activeLotCount: number;
+  totalCapacityQtl: number;
+  occupiedStockQtl: number;
+  availableCapacityQtl: number;
+  utilizationPct: number;
+}

@@ -181,3 +181,23 @@ public sealed class SaveSubscriptionPlanRequestDto
 
     public bool IsActive { get; init; } = true;
 }
+
+public sealed class PlatformWarehouseStockDto
+{
+    public long OrganizationId { get; init; }
+    public string OrganizationCode { get; init; } = string.Empty;
+    public string OrganizationName { get; init; } = string.Empty;
+    public long WarehouseId { get; init; }
+    public string WarehouseCode { get; init; } = string.Empty;
+    public string WarehouseName { get; init; } = string.Empty;
+    public string City { get; init; } = string.Empty;
+    public string State { get; init; } = string.Empty;
+    public bool IsActive { get; init; }
+    public int GodownCount { get; init; }
+    public int StackCount { get; init; }
+    public int ActiveLotCount { get; init; }
+    public decimal TotalCapacityQtl { get; init; }
+    public decimal OccupiedStockQtl { get; init; }
+    public decimal AvailableCapacityQtl { get; init; }
+    public decimal UtilizationPct { get; init; }
+}

@@ -9,6 +9,7 @@ import {
   PlatformAuditLog,
   PlatformOrganization,
   PlatformSummary,
+  PlatformWarehouseStock,
   SaveSubscriptionPlanPayload,
   SubscriptionPlan,
   UpdateOrganizationPlanPayload
@@ -89,5 +90,12 @@ export class PlatformService {
     if (query.actionType?.trim()) params = params.set('actionType', query.actionType.trim());
     if (query.search?.trim()) params = params.set('search', query.search.trim());
     return this.http.get<ApiResponse<PagedResult<PlatformAuditLog>>>(`${this.baseUrl}/audit-logs`, { params });
+  }
+
+  getWarehouseStock(query?: { organizationId?: number | null; search?: string }): Observable<ApiResponse<PlatformWarehouseStock[]>> {
+    let params = new HttpParams();
+    if (query?.organizationId) params = params.set('organizationId', String(query.organizationId));
+    if (query?.search?.trim()) params = params.set('search', query.search.trim());
+    return this.http.get<ApiResponse<PlatformWarehouseStock[]>>(`${this.baseUrl}/warehouse-stock`, { params });
   }
 }

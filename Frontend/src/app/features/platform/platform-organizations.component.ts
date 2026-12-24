@@ -17,6 +17,7 @@ import {
   PlatformAuditLog,
   PlatformOrganization,
   PlatformSummary,
+  PlatformWarehouseStock,
   SubscriptionPlan
 } from '../../core/models/platform.model';
 import { PlatformService } from '../../core/services/platform.service';
@@ -68,6 +69,17 @@ export class PlatformOrganizationsComponent implements OnInit {
     'performedByEmail'
   ];
 
+  protected readonly stockColumns = [
+    'organization',
+    'warehouse',
+    'totalCapacityQtl',
+    'occupiedStockQtl',
+    'availableCapacityQtl',
+    'utilization',
+    'structure',
+    'status'
+  ];
+
   protected readonly summary = signal<PlatformSummary>({
     totalOrganizations: 0,
     activeOrganizations: 0,
@@ -84,6 +96,21 @@ export class PlatformOrganizationsComponent implements OnInit {
   protected readonly auditLogs = signal<PlatformAuditLog[]>([]);
   protected readonly auditTotalCount = signal(0);
   protected readonly isLoadingAudit = signal(false);
+  protected readonly warehouseStock = signal<PlatformWarehouseStock[]>([]);
+  protected readonly isLoadingStock = signal(false);
+  protected readonly totalStockCapQtl = computed(() =>
+    this.warehouseStock().reduce((sum, w) => sum + (Number(w.totalCapacityQtl) || 0), 0)
+  );
+  protected readonly totalStockOccupiedQtl = computed(() =>
+    this.warehouseStock().reduce((sum, w) => sum + (Number(w.occupiedStockQtl) || 0), 0)
+  );
+  protected readonly totalStockAvailableQtl = computed(() =>
+    this.warehouseStock().reduce((sum, w) => sum + (Number(w.availableCapacityQtl) || 0), 0)
+  );
+  protected readonly overallUtilizationPct = computed(() => {
+    const cap = this.totalStockCapQtl();
+    return cap > 0 ? Math.round((this.totalStockOccupiedQtl() / cap) * 10000) / 100 : 0;
+  });
   protected readonly isSaving = signal(false);
   protected readonly errorMessage = signal<string | null>(null);
   protected readonly successMessage = signal<string | null>(null);
@@ -103,6 +130,8 @@ export class PlatformOrganizationsComponent implements OnInit {
   protected auditActionFilter = '';
   protected auditPage = 1;
   protected auditPageSize = 20;
+  protected stockSearch = '';
+  protected stockOrgFilter: number | null = null;
 
   protected readonly onboardForm = this.fb.nonNullable.group({
     organizationCode: ['', [Validators.maxLength(30)]],
@@ -159,6 +188,7 @@ export class PlatformOrganizationsComponent implements OnInit {
     this.loadSummary();
     this.loadPlans();
     this.load();
+    this.loadWarehouseStock();
     this.loadAuditLogs();
   }
 
@@ -548,5 +578,22 @@ export class PlatformOrganizationsComponent implements OnInit {
     this.auditPage = e.pageIndex + 1;
     this.auditPageSize = e.pageSize;
     this.loadAuditLogs();
+  }
+
+  protected loadWarehouseStock(): void {
+    this.isLoadingStock.set(true);
+    this.platformService.getWarehouseStock({
+      organizationId: this.stockOrgFilter,
+      search: this.stockSearch
+    }).subscribe({
+      next: (res) => {
+        this.isLoadingStock.set(false);
+        this.warehouseStock.set(res.data || []);
+      },
+      error: (err: HttpErrorResponse) => {
+        this.isLoadingStock.set(false);
+        this.errorMessage.set(err.error?.message || 'Unable to load warehouse stock summary.');
+      }
+    });
   }
 }

@@ -99,3 +99,54 @@
   color: #b91c1c;
   font-weight: 600;
 }
+
+.stock-kpi-strip {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 12px;
+  margin-bottom: 14px;
+}
+
+.stock-kpi {
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+
+  span {
+    font-size: 0.72rem;
+    font-weight: 600;
+    text-transform: uppercase;
+    color: #64748b;
+  }
+
+  strong {
+    font-size: 1.15rem;
+    color: #0f172a;
+  }
+
+  &.occupied strong {
+    color: #1d4ed8;
+  }
+
+  &.available strong {
+    color: #15803d;
+  }
+}
+
+.occ-text {
+  color: #1d4ed8;
+}
+
+.avail-text {
+  color: #15803d;
+}
+
+.util-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}

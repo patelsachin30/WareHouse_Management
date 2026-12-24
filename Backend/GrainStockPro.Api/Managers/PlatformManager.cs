@@ -719,6 +719,82 @@ public sealed class PlatformManager : IPlatformManager
         return PagedResult<PlatformAuditLogDto>.Create(items, total, page, pageSize);
     }
 
+    public Task<IReadOnlyList<PlatformWarehouseStockDto>> GetWarehouseStockAsync(
+        long? organizationId, string? search, CancellationToken ct = default)
+    {
+        var pattern = string.IsNullOrWhiteSpace(search) ? null : $"%{search.Trim()}%";
+
+        const string sql = """
+            WITH wh_metrics AS (
+                SELECT
+                    o.organization_id,
+                    o.organization_code,
+                    o.organization_name,
+                    w.warehouse_id,
+                    w.warehouse_code,
+                    w.warehouse_name,
+                    w.city,
+                    w.state,
+                    w.is_active,
+                    (SELECT COUNT(*)::INT FROM godown_master g
+                     WHERE g.organization_id = w.organization_id AND g.warehouse_id = w.warehouse_id AND g.is_active = TRUE) AS godown_count,
+                    (SELECT COUNT(*)::INT FROM stack_master s
+                     WHERE s.organization_id = w.organization_id AND s.warehouse_id = w.warehouse_id AND s.is_active = TRUE) AS stack_count,
+                    (SELECT COUNT(*)::INT FROM lot_master l
+                     WHERE l.organization_id = w.organization_id AND l.warehouse_id = w.warehouse_id AND l.is_cancelled = FALSE AND l.available_weight > 0) AS active_lot_count,
+                    ROUND((w.total_capacity * wu.base_factor_kg) / 100.0, 3) AS total_capacity_qtl,
+                    COALESCE((
+                        SELECT ROUND(SUM((l.available_weight * lu.base_factor_kg) / 100.0), 3)
+                        FROM lot_master l
+                        INNER JOIN unit_master lu ON lu.organization_id = l.organization_id AND lu.unit_id = l.unit_id
+                        WHERE l.organization_id = w.organization_id
+                          AND l.warehouse_id = w.warehouse_id
+                          AND l.is_cancelled = FALSE
+                          AND l.available_weight > 0
+                    ), 0.000) AS occupied_stock_qtl
+                FROM warehouse_master w
+                INNER JOIN organization_master o ON o.organization_id = w.organization_id
+                INNER JOIN unit_master wu ON wu.organization_id = w.organization_id AND wu.unit_id = w.capacity_unit_id
+                WHERE o.organization_code <> @PlatformCode
+                  AND (@OrgId::BIGINT IS NULL OR o.organization_id = @OrgId)
+                  AND (@Pattern::TEXT IS NULL OR
+                       o.organization_code ILIKE @Pattern OR
+                       o.organization_name ILIKE @Pattern OR
+                       w.warehouse_code ILIKE @Pattern OR
+                       w.warehouse_name ILIKE @Pattern OR
+                       w.city ILIKE @Pattern)
+            )
+            SELECT
+                organization_id,
+                organization_code,
+                organization_name,
+                warehouse_id,
+                warehouse_code,
+                warehouse_name,
+                city,
+                state,
+                is_active,
+                godown_count,
+                stack_count,
+                active_lot_count,
+                total_capacity_qtl,
+                occupied_stock_qtl,
+                GREATEST(total_capacity_qtl - occupied_stock_qtl, 0.000) AS available_capacity_qtl,
+                CASE
+                    WHEN total_capacity_qtl > 0
+                    THEN ROUND((occupied_stock_qtl / total_capacity_qtl) * 100.0, 2)
+                    ELSE 0.00
+                END AS utilization_pct
+            FROM wh_metrics
+            ORDER BY organization_name ASC, warehouse_name ASC;
+            """;
+
+        return _dbHelper.QueryAsync<PlatformWarehouseStockDto>(
+            sql,
+            new { PlatformCode = PlatformOrgCode, OrgId = organizationId, Pattern = pattern },
+            cancellationToken: ct);
+    }
+
     private Task WriteAuditAsync(
         string actionType, string targetType, long? targetId, string? targetCode, string details, CancellationToken ct)
         => _dbHelper.ExecuteAsync("""

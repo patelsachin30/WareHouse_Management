@@ -108,4 +108,12 @@ public sealed class PlatformController : ControllerBase
         CancellationToken ct = default)
         => Ok(ApiResponse<PagedResult<PlatformAuditLogDto>>.Ok(
             await _manager.GetAuditLogsAsync(actionType, search, page, pageSize, ct)));
+
+    [HttpGet("warehouse-stock")]
+    public async Task<ActionResult<ApiResponse<IReadOnlyList<PlatformWarehouseStockDto>>>> GetWarehouseStock(
+        [FromQuery] long? organizationId,
+        [FromQuery] string? search,
+        CancellationToken ct = default)
+        => Ok(ApiResponse<IReadOnlyList<PlatformWarehouseStockDto>>.Ok(
+            await _manager.GetWarehouseStockAsync(organizationId, search, ct)));
 }
