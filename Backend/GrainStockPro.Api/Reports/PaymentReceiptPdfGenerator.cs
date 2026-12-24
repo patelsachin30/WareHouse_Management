@@ -111,7 +111,8 @@ public static class PaymentReceiptPdfGenerator
                     });
                 });
 
-                page.Footer().AlignCenter().Text($"GrainStock Pro  |  {payment.PaymentNo}  |  Generated {DateTimeOffset.Now:dd MMM yyyy HH:mm}").FontSize(8).FontColor(MutedText);
+                var istNow = DateTimeOffset.UtcNow.ToOffset(TimeSpan.FromMinutes(330));
+                page.Footer().AlignCenter().Text($"GrainStock Pro  |  {payment.PaymentNo}  |  Generated {istNow:dd MMM yyyy HH:mm} IST").FontSize(8).FontColor(MutedText);
             });
         }).GeneratePdf();
     }

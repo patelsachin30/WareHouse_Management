@@ -135,7 +135,7 @@ public static class OutwardPdfGenerator
                     });
                 });
 
-                var istNow = TimeZoneInfo.ConvertTime(DateTimeOffset.UtcNow, TimeZoneInfo.FindSystemTimeZoneById("India Standard Time"));
+                var istNow = DateTimeOffset.UtcNow.ToOffset(TimeSpan.FromMinutes(330));
                 page.Footer().AlignCenter().Text($"GrainStock Pro  |  {outward.OutwardNo}  |  Generated {istNow:dd MMM yyyy HH:mm} IST").FontSize(7.5f).FontColor(MutedText);
             });
         }).GeneratePdf();
@@ -188,7 +188,8 @@ public static class OutwardPdfGenerator
                         box.Item().PaddingTop(4).Text(t => { t.Span("Driver Name / Mobile: ").SemiBold(); t.Span($"{pass.DriverName ?? "—"} / {pass.DriverMobile ?? "—"}"); });
                         box.Item().PaddingTop(4).Text(t => { t.Span("Total Bags Authorized: ").SemiBold(); t.Span(pass.TotalBags.ToString("N0")).Bold(); });
                         box.Item().PaddingTop(4).Text(t => { t.Span($"Total Weight Authorized: ").SemiBold(); t.Span($"{pass.TotalWeight:N3} {pass.UnitCode}").Bold(); });
-                        box.Item().PaddingTop(4).Text(t => { t.Span("Issued On: ").SemiBold(); t.Span($"{pass.IssuedOn:dd MMM yyyy HH:mm}"); });
+                        var issuedOnIst = pass.IssuedOn.ToOffset(TimeSpan.FromMinutes(330));
+                        box.Item().PaddingTop(4).Text(t => { t.Span("Issued On: ").SemiBold(); t.Span($"{issuedOnIst:dd MMM yyyy HH:mm} IST"); });
                         box.Item().PaddingTop(4).Text(t => { t.Span("Security Guard: ").SemiBold(); t.Span(pass.SecurityGuardName ?? "On-Duty Security"); });
                     });
 
@@ -222,7 +223,8 @@ public static class OutwardPdfGenerator
                     });
                 });
 
-                page.Footer().AlignCenter().Text($"GrainStock Pro Security Gate Pass  |  {pass.GatePassNo}").FontSize(8).FontColor(MutedText);
+                var gpIstNow = DateTimeOffset.UtcNow.ToOffset(TimeSpan.FromMinutes(330));
+                page.Footer().AlignCenter().Text($"GrainStock Pro Security Gate Pass  |  {pass.GatePassNo}  |  Printed {gpIstNow:dd MMM yyyy HH:mm} IST").FontSize(8).FontColor(MutedText);
             });
         }).GeneratePdf();
     }

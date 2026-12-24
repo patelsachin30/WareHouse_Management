@@ -298,7 +298,8 @@ public static class WarehouseReceiptPdfGenerator
             col.Item().LineHorizontal(0.5f).LineColor(BorderGray);
             col.Item().PaddingTop(4).Row(row =>
             {
-                row.RelativeItem().Text($"GrainStock Pro  |  {receipt.ReceiptNo}  |  Generated {DateTimeOffset.Now:dd MMM yyyy HH:mm}")
+                var istNow = DateTimeOffset.UtcNow.ToOffset(TimeSpan.FromMinutes(330));
+                row.RelativeItem().Text($"GrainStock Pro  |  {receipt.ReceiptNo}  |  Generated {istNow:dd MMM yyyy HH:mm} IST")
                     .FontSize(7.5f).FontColor(MutedText);
                 row.ConstantItem(80).AlignRight().Text(x =>
                 {
