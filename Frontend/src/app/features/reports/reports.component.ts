@@ -99,7 +99,13 @@ export class ReportsComponent implements OnInit {
         if (printMode) {
           const url = URL.createObjectURL(blob);
           const win = window.open(url, '_blank');
-          win?.addEventListener('load', () => win.print());
+          if (!win) {
+            this.errorMessage.set('Popup blocked. Please allow popups to print the report PDF.');
+            URL.revokeObjectURL(url);
+            return;
+          }
+          win.addEventListener('load', () => win.print());
+          setTimeout(() => URL.revokeObjectURL(url), 60_000);
         } else {
           this.triggerDownload(blob, `${this.selectedReportKey()}.pdf`);
         }

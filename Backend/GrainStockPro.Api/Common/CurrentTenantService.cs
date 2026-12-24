@@ -35,8 +35,11 @@ public sealed class CurrentTenantService : ICurrentTenantService
 
     public string FullName => GetClaim(ClaimTypesConstants.FullName);
 
+    public bool IsSuperAdmin =>
+        string.Equals(RoleCode, "SUPER_ADMIN", StringComparison.OrdinalIgnoreCase);
+
     public bool IsAdmin =>
-        string.Equals(RoleCode, "SUPER_ADMIN", StringComparison.OrdinalIgnoreCase) ||
+        IsSuperAdmin ||
         string.Equals(RoleCode, "WAREHOUSE_ADMIN", StringComparison.OrdinalIgnoreCase);
 
     private string GetClaim(string claimType) => User?.FindFirstValue(claimType) ?? string.Empty;

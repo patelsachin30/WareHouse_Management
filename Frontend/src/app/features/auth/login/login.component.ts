@@ -72,7 +72,8 @@ export class LoginComponent implements OnInit {
       .subscribe({
         next: () => {
           this.isSubmitting.set(false);
-          const returnUrl = this.route.snapshot.queryParamMap.get('returnUrl') || '/dashboard';
+          const rawReturn = this.route.snapshot.queryParamMap.get('returnUrl') || '';
+          const returnUrl = rawReturn.startsWith('/') && !rawReturn.startsWith('//') ? rawReturn : '/dashboard';
           void this.router.navigateByUrl(returnUrl);
         },
         error: (err: HttpErrorResponse) => {

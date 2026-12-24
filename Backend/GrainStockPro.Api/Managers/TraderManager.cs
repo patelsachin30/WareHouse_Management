@@ -100,50 +100,101 @@ public sealed class TraderManager : ITraderManager
         var gstin = string.IsNullOrWhiteSpace(request.Gstin) ? null : request.Gstin.Trim().ToUpperInvariant();
         await EnsureNoDuplicatesAsync(orgId, code, gstin, null, ct);
 
-        const string sql = """
-            INSERT INTO trader_master (
-                organization_id, trader_code, trader_type, business_name, contact_person,
-                mobile_no, alternate_mobile, email, gstin, pan, mandi_license_no, aadhaar_last4,
-                address_line1, city, district, state, pincode,
-                bank_name, bank_account_no, bank_ifsc, credit_limit, opening_balance,
-                current_balance, kyc_status, approval_status, approved_by, approved_on, is_active, created_by
-            )
-            VALUES (
-                @OrgId, @TraderCode, @TraderType, @BusinessName, @ContactPerson,
-                @MobileNo, @AlternateMobile, @Email, @Gstin, @Pan, @MandiLicenseNo, @AadhaarLast4,
-                @AddressLine1, @City, @District, @State, @Pincode,
-                @BankName, @BankAccountNo, @BankIfsc, @CreditLimit, @OpeningBalance,
-                @OpeningBalance, @KycStatus, 'APPROVED', @UserId, NOW(), TRUE, @UserId
-            )
-            RETURNING trader_id;
-            """;
-
-        var newId = await _dbHelper.ExecuteScalarAsync<long>(sql, new
+        var newId = await _dbHelper.ExecuteInTransactionAsync(async (_, tx) =>
         {
-            OrgId = orgId,
-            TraderCode = code,
-            request.TraderType,
-            BusinessName = request.BusinessName.Trim(),
-            ContactPerson = request.ContactPerson.Trim(),
-            MobileNo = request.MobileNo.Trim(),
-            AlternateMobile = request.AlternateMobile?.Trim(),
-            Email = string.IsNullOrWhiteSpace(request.Email) ? null : request.Email.Trim().ToLowerInvariant(),
-            Gstin = gstin,
-            Pan = string.IsNullOrWhiteSpace(request.Pan) ? null : request.Pan.Trim().ToUpperInvariant(),
-            MandiLicenseNo = request.MandiLicenseNo?.Trim(),
-            AadhaarLast4 = request.AadhaarLast4?.Trim(),
-            AddressLine1 = request.AddressLine1.Trim(),
-            City = request.City.Trim(),
-            District = request.District?.Trim(),
-            State = request.State.Trim(),
-            Pincode = request.Pincode.Trim(),
-            BankName = request.BankName?.Trim(),
-            BankAccountNo = request.BankAccountNo?.Trim(),
-            BankIfsc = string.IsNullOrWhiteSpace(request.BankIfsc) ? null : request.BankIfsc.Trim().ToUpperInvariant(),
-            request.CreditLimit,
-            request.OpeningBalance,
-            request.KycStatus,
-            UserId = _tenant.UserId
+            const string sql = """
+                INSERT INTO trader_master (
+                    organization_id, trader_code, trader_type, business_name, contact_person,
+                    mobile_no, alternate_mobile, email, gstin, pan, mandi_license_no, aadhaar_last4,
+                    address_line1, city, district, state, pincode,
+                    bank_name, bank_account_no, bank_ifsc, credit_limit, opening_balance,
+                    current_balance, kyc_status, approval_status, approved_by, approved_on, is_active, created_by
+                )
+                VALUES (
+                    @OrgId, @TraderCode, @TraderType, @BusinessName, @ContactPerson,
+                    @MobileNo, @AlternateMobile, @Email, @Gstin, @Pan, @MandiLicenseNo, @AadhaarLast4,
+                    @AddressLine1, @City, @District, @State, @Pincode,
+                    @BankName, @BankAccountNo, @BankIfsc, @CreditLimit, @OpeningBalance,
+                    @OpeningBalance, @KycStatus, 'APPROVED', @UserId, NOW(), TRUE, @UserId
+                )
+                RETURNING trader_id;
+                """;
+
+            var id = await _dbHelper.ExecuteScalarAsync<long>(sql, new
+            {
+                OrgId = orgId,
+                TraderCode = code,
+                request.TraderType,
+                BusinessName = request.BusinessName.Trim(),
+                ContactPerson = request.ContactPerson.Trim(),
+                MobileNo = request.MobileNo.Trim(),
+                AlternateMobile = request.AlternateMobile?.Trim(),
+                Email = string.IsNullOrWhiteSpace(request.Email) ? null : request.Email.Trim().ToLowerInvariant(),
+                Gstin = gstin,
+                Pan = string.IsNullOrWhiteSpace(request.Pan) ? null : request.Pan.Trim().ToUpperInvariant(),
+                MandiLicenseNo = request.MandiLicenseNo?.Trim(),
+                AadhaarLast4 = request.AadhaarLast4?.Trim(),
+                AddressLine1 = request.AddressLine1.Trim(),
+                City = request.City.Trim(),
+                District = request.District?.Trim(),
+                State = request.State.Trim(),
+                Pincode = request.Pincode.Trim(),
+                BankName = request.BankName?.Trim(),
+                BankAccountNo = request.BankAccountNo?.Trim(),
+                BankIfsc = string.IsNullOrWhiteSpace(request.BankIfsc) ? null : request.BankIfsc.Trim().ToUpperInvariant(),
+                request.CreditLimit,
+                request.OpeningBalance,
+                request.KycStatus,
+                UserId = _tenant.UserId
+            }, tx, cancellationToken: ct);
+
+            // Post opening balance to Trader_Ledger so ledger stays reconciled with Trader_Master.Current_Balance
+            if (request.OpeningBalance != 0)
+            {
+                var whId = await _dbHelper.ExecuteScalarAsync<long?>(
+                    "SELECT warehouse_id FROM warehouse_master WHERE organization_id = @OrgId AND is_active = TRUE ORDER BY warehouse_id ASC LIMIT 1;",
+                    new { OrgId = orgId }, tx, cancellationToken: ct)
+                    ?? throw new AppException("Create at least one active warehouse before setting a non-zero opening balance.");
+
+                var year = DateTime.UtcNow.Year;
+                await _dbHelper.ExecuteAsync(
+                    "SELECT pg_advisory_xact_lock(@LockKey);",
+                    new { LockKey = (orgId * 100000L) + 80000L + year }, tx, cancellationToken: ct);
+                var prefix = $"TRL-{year}-";
+                var seq = await _dbHelper.ExecuteScalarAsync<int>("""
+                    SELECT COALESCE(MAX(CAST(SPLIT_PART(entry_no, '-', 3) AS INT)), 0) + 1
+                    FROM trader_ledger
+                    WHERE organization_id = @OrgId AND entry_no LIKE @Prefix AND SPLIT_PART(entry_no, '-', 3) ~ '^[0-9]+$';
+                    """, new { OrgId = orgId, Prefix = $"{prefix}%" }, tx, cancellationToken: ct);
+
+                var entryType = request.OpeningBalance > 0 ? "DEBIT" : "CREDIT";
+                var amt = Math.Abs(request.OpeningBalance);
+                await _dbHelper.ExecuteAsync("""
+                    INSERT INTO trader_ledger (
+                        organization_id, entry_no, entry_date, warehouse_id, trader_id,
+                        source_type, source_id, entry_type, debit_amount, credit_amount,
+                        running_balance, narration, created_by
+                    )
+                    VALUES (
+                        @OrgId, @EntryNo, NOW(), @WarehouseId, @TraderId,
+                        'OPENING', @TraderId, @EntryType, @Debit, @Credit,
+                        @RunningBalance, 'Opening balance on trader creation', @UserId
+                    );
+                    """, new
+                {
+                    OrgId = orgId,
+                    EntryNo = $"{prefix}{seq:D6}",
+                    WarehouseId = whId,
+                    TraderId = id,
+                    EntryType = entryType,
+                    Debit = entryType == "DEBIT" ? amt : 0m,
+                    Credit = entryType == "CREDIT" ? amt : 0m,
+                    RunningBalance = request.OpeningBalance,
+                    UserId = _tenant.UserId
+                }, tx, cancellationToken: ct);
+            }
+
+            return id;
         }, cancellationToken: ct);
 
         return await GetByIdAsync(newId, ct);
@@ -218,12 +269,29 @@ public sealed class TraderManager : ITraderManager
 
     public async Task<TraderDto> UpdateStatusAsync(long id, bool isActive, CancellationToken ct = default)
     {
+        var orgId = _tenant.OrganizationId;
+        if (!isActive)
+        {
+            var existing = await GetByIdAsync(id, ct);
+            if (existing.CurrentBalance != 0)
+            {
+                throw new AppException($"Cannot deactivate trader '{existing.BusinessName}' with non-zero balance (₹{existing.CurrentBalance:0.00}).");
+            }
+            var hasActiveStock = await _dbHelper.ExecuteScalarAsync<bool>(
+                "SELECT EXISTS (SELECT 1 FROM lot_master WHERE organization_id = @OrgId AND trader_id = @Id AND is_cancelled = FALSE AND available_weight > 0);",
+                new { OrgId = orgId, Id = id }, cancellationToken: ct);
+            if (hasActiveStock)
+            {
+                throw new AppException($"Cannot deactivate trader '{existing.BusinessName}' while they have active grain stock.");
+            }
+        }
+
         const string sql = """
             UPDATE trader_master SET is_active = @IsActive, modified_by = @UserId
             WHERE organization_id = @OrgId AND trader_id = @Id;
             """;
         var affected = await _dbHelper.ExecuteAsync(
-            sql, new { IsActive = isActive, UserId = _tenant.UserId, OrgId = _tenant.OrganizationId, Id = id }, cancellationToken: ct);
+            sql, new { IsActive = isActive, UserId = _tenant.UserId, OrgId = orgId, Id = id }, cancellationToken: ct);
         if (affected == 0) throw new NotFoundException("Trader not found in your organization.");
         return await GetByIdAsync(id, ct);
     }

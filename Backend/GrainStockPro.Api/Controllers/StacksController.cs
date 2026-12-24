@@ -29,14 +29,17 @@ public sealed class StacksController : ControllerBase
         => Ok(ApiResponse<StackDto>.Ok(await _manager.GetByIdAsync(id, ct)));
 
     [HttpPost]
+    [RequirePermission("MASTERS", PermissionAction.Create)]
     public async Task<ActionResult<ApiResponse<StackDto>>> Create([FromBody] SaveStackRequestDto request, CancellationToken ct = default)
         => StatusCode(StatusCodes.Status201Created, ApiResponse<StackDto>.Ok(await _manager.CreateAsync(request, ct), "Stack created successfully."));
 
     [HttpPut("{id:long}")]
+    [RequirePermission("MASTERS", PermissionAction.Edit)]
     public async Task<ActionResult<ApiResponse<StackDto>>> Update(long id, [FromBody] SaveStackRequestDto request, CancellationToken ct = default)
         => Ok(ApiResponse<StackDto>.Ok(await _manager.UpdateAsync(id, request, ct), "Stack updated successfully."));
 
     [HttpPatch("{id:long}/status")]
+    [RequirePermission("MASTERS", PermissionAction.Delete)]
     public async Task<ActionResult<ApiResponse<StackDto>>> UpdateStatus(long id, [FromBody] MasterStatusRequestDto request, CancellationToken ct = default)
         => Ok(ApiResponse<StackDto>.Ok(await _manager.UpdateStatusAsync(id, request.IsActive, ct), "Stack status updated."));
 }

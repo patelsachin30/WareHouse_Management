@@ -219,7 +219,7 @@ public sealed class LotManager : ILotManager
             ApprovalStatus = header.ApprovalStatus,
             IsCancelled = header.IsCancelled,
             CancellationReason = header.CancellationReason,
-            AllocationCount = allocations.Count,
+            AllocationCount = allocations.Count(a => !a.IsCancelled),
             CreatedOn = header.CreatedOn,
             ModifiedOn = header.ModifiedOn,
             Allocations = allocations,
@@ -261,6 +261,19 @@ public sealed class LotManager : ILotManager
                 inward.ActualNetWeight, totals.LottedWeight,
                 inward.ActualBags, totals.LottedBags,
                 request.InitialWeight, request.InitialBags);
+
+            // Block lot creation if latest quality inspection for this inward failed (H-8)
+            var latestQualityResult = await _dbHelper.ExecuteScalarAsync<string?>("""
+                SELECT test_result
+                FROM quality_test
+                WHERE organization_id = @OrgId AND inward_id = @InwardId AND lot_id IS NULL AND is_cancelled = FALSE
+                ORDER BY tested_on DESC, quality_test_id DESC
+                LIMIT 1;
+                """, new { OrgId = orgId, request.InwardId }, tx, cancellationToken: ct);
+            if (string.Equals(latestQualityResult, "FAIL", StringComparison.OrdinalIgnoreCase))
+            {
+                throw new AppException("Cannot create a lot because the latest quality inspection for this inward FAILED.");
+            }
 
             // Prevent duplicate Lot_No (auto-generated GW-YYYY-000001 or validated custom)
             var lotNo = string.IsNullOrWhiteSpace(request.CustomLotNo)
@@ -389,12 +402,14 @@ public sealed class LotManager : ILotManager
         CancellationToken ct)
     {
         const string lotLockSql = """
-            SELECT lot_id, inward_id, warehouse_id, trader_id, grain_id, unit_id,
-                   initial_bags, initial_weight, allocated_bags, allocated_weight,
-                   released_weight, lot_status, is_cancelled
-            FROM lot_master
-            WHERE organization_id = @OrgId AND lot_id = @LotId
-            FOR UPDATE;
+            SELECT l.lot_id, l.inward_id, l.warehouse_id, l.trader_id, l.grain_id, l.unit_id,
+                   u.base_factor_kg AS unit_factor_kg,
+                   l.initial_bags, l.initial_weight, l.allocated_bags, l.allocated_weight,
+                   l.released_weight, l.lot_status, l.is_cancelled
+            FROM lot_master l
+            JOIN unit_master u ON u.organization_id = l.organization_id AND u.unit_id = l.unit_id
+            WHERE l.organization_id = @OrgId AND l.lot_id = @LotId
+            FOR UPDATE OF l;
             """;
 
         var lot = await _dbHelper.QueryFirstOrDefaultAsync<LotLockRow>(
@@ -408,7 +423,13 @@ public sealed class LotManager : ILotManager
             "SELECT COALESCE(MAX(allocation_seq), 0)::INT + 1 FROM lot_allocation WHERE organization_id = @OrgId AND lot_id = @LotId;",
             new { OrgId = orgId, LotId = lotId }, tx, cancellationToken: ct);
 
-        foreach (var item in allocations)
+        // Sort by (GodownId, StackId) to eliminate cross-lot deadlock risk under concurrent allocations (M-5)
+        var sortedAllocations = allocations
+            .OrderBy(a => a.GodownId)
+            .ThenBy(a => a.StackId)
+            .ToList();
+
+        foreach (var item in sortedAllocations)
         {
             LotValidationRules.ValidateAllocationAgainstLot(
                 lot.IsCancelled, lot.LotStatus,
@@ -418,30 +439,44 @@ public sealed class LotManager : ILotManager
 
             // Lock godown and stack in consistent parent->child order
             const string godownLockSql = """
-                SELECT godown_id, godown_code, total_capacity, occupied_capacity, is_active
-                FROM godown_master
-                WHERE organization_id = @OrgId AND warehouse_id = @WarehouseId AND godown_id = @GodownId
-                FOR UPDATE;
+                SELECT g.godown_id, g.godown_code, g.total_capacity, g.occupied_capacity, g.is_active,
+                       u.base_factor_kg AS capacity_factor_kg
+                FROM godown_master g
+                JOIN unit_master u ON u.organization_id = g.organization_id AND u.unit_id = g.capacity_unit_id
+                WHERE g.organization_id = @OrgId AND g.warehouse_id = @WarehouseId AND g.godown_id = @GodownId
+                FOR UPDATE OF g;
                 """;
             var godown = await _dbHelper.QueryFirstOrDefaultAsync<GodownLockRow>(
                 godownLockSql, new { OrgId = orgId, lot.WarehouseId, item.GodownId }, tx, cancellationToken: ct)
                 ?? throw new AppException("Selected godown does not belong to the lot's warehouse.");
 
             const string stackLockSql = """
-                SELECT stack_id, stack_code, max_bags, current_bags, max_weight, current_weight, stack_status, is_active
-                FROM stack_master
-                WHERE organization_id = @OrgId AND warehouse_id = @WarehouseId AND godown_id = @GodownId AND stack_id = @StackId
-                FOR UPDATE;
+                SELECT s.stack_id, s.stack_code, s.max_bags, s.current_bags, s.max_weight, s.current_weight,
+                       s.stack_status, s.is_active, u.base_factor_kg AS capacity_factor_kg
+                FROM stack_master s
+                JOIN unit_master u ON u.organization_id = s.organization_id AND u.unit_id = s.capacity_unit_id
+                WHERE s.organization_id = @OrgId AND s.warehouse_id = @WarehouseId AND s.godown_id = @GodownId AND s.stack_id = @StackId
+                FOR UPDATE OF s;
                 """;
             var stack = await _dbHelper.QueryFirstOrDefaultAsync<StackLockRow>(
                 stackLockSql, new { OrgId = orgId, lot.WarehouseId, item.GodownId, item.StackId }, tx, cancellationToken: ct)
                 ?? throw new AppException("Selected stack does not belong to the specified godown and warehouse.");
 
+            // Normalize allocation weight into stack's and godown's capacity units (C-3)
+            var weightInStackUnit = UnitConversionHelper.ConvertWeight(item.AllocatedWeight, lot.UnitFactorKg, stack.CapacityFactorKg);
+            var weightInGodownUnit = UnitConversionHelper.ConvertWeight(item.AllocatedWeight, lot.UnitFactorKg, godown.CapacityFactorKg);
+
+            // Validate capacity in each entity's own unit
             LotValidationRules.ValidateStackAndGodownCapacity(
                 stack.StackCode, stack.IsActive, stack.StackStatus,
                 stack.MaxBags, stack.CurrentBags, stack.MaxWeight, stack.CurrentWeight,
                 godown.GodownCode, godown.IsActive, godown.TotalCapacity, godown.OccupiedCapacity,
-                item.AllocatedBags, item.AllocatedWeight);
+                item.AllocatedBags, weightInStackUnit);
+
+            if (godown.OccupiedCapacity + weightInGodownUnit > godown.TotalCapacity)
+            {
+                throw new AppException($"Godown '{godown.GodownCode}' capacity exceeded. Available: {godown.TotalCapacity - godown.OccupiedCapacity:0.000}.");
+            }
 
             const string insertAllocSql = """
                 INSERT INTO lot_allocation (
@@ -474,9 +509,9 @@ public sealed class LotManager : ILotManager
                 UserId = userId
             }, tx, cancellationToken: ct);
 
-            // Update stack & godown capacity
+            // Update stack & godown capacity using unit-normalized weights
             var newStackBags = stack.CurrentBags + item.AllocatedBags;
-            var newStackWeight = Math.Round(stack.CurrentWeight + item.AllocatedWeight, 3);
+            var newStackWeight = Math.Round(stack.CurrentWeight + weightInStackUnit, 3);
             var newStackStatus = LotValidationRules.DetermineStackStatusAfterAllocation(
                 stack.MaxBags, newStackBags, stack.MaxWeight, newStackWeight);
 
@@ -493,10 +528,11 @@ public sealed class LotManager : ILotManager
                 SET occupied_capacity = occupied_capacity + @Weight, modified_by = @UserId
                 WHERE organization_id = @OrgId AND godown_id = @GodownId;
                 """,
-                new { Weight = item.AllocatedWeight, UserId = userId, OrgId = orgId, item.GodownId },
+                new { Weight = weightInGodownUnit, UserId = userId, OrgId = orgId, item.GodownId },
                 tx, cancellationToken: ct);
 
-            // Append immutable Stock_Ledger movement record
+            // Append immutable Stock_Ledger movement record (balance converted to lot unit if needed)
+            var ledgerBalanceWeight = UnitConversionHelper.ConvertWeight(newStackWeight, stack.CapacityFactorKg, lot.UnitFactorKg);
             var ledgerEntryNo = await GenerateLedgerNoAsync(orgId, item.AllocationDate.Year, tx, ct);
             await _dbHelper.ExecuteAsync("""
                 INSERT INTO stock_ledger (
@@ -528,7 +564,7 @@ public sealed class LotManager : ILotManager
                     Bags = item.AllocatedBags,
                     Weight = item.AllocatedWeight,
                     BalanceBags = newStackBags,
-                    BalanceWeight = newStackWeight,
+                    BalanceWeight = ledgerBalanceWeight,
                     Remarks = $"Lot allocation to stack {stack.StackCode}",
                     UserId = userId
                 }, tx, cancellationToken: ct);
@@ -614,6 +650,7 @@ public sealed class LotManager : ILotManager
         public long TraderId { get; init; }
         public long GrainId { get; init; }
         public long UnitId { get; init; }
+        public decimal UnitFactorKg { get; init; } = 100m;
         public int InitialBags { get; init; }
         public decimal InitialWeight { get; init; }
         public int AllocatedBags { get; init; }
@@ -629,6 +666,7 @@ public sealed class LotManager : ILotManager
         public string GodownCode { get; init; } = string.Empty;
         public decimal TotalCapacity { get; init; }
         public decimal OccupiedCapacity { get; init; }
+        public decimal CapacityFactorKg { get; init; } = 100m;
         public bool IsActive { get; init; }
     }
 
@@ -640,6 +678,7 @@ public sealed class LotManager : ILotManager
         public int CurrentBags { get; init; }
         public decimal MaxWeight { get; init; }
         public decimal CurrentWeight { get; init; }
+        public decimal CapacityFactorKg { get; init; } = 100m;
         public string StackStatus { get; init; } = string.Empty;
         public bool IsActive { get; init; }
     }

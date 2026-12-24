@@ -29,14 +29,17 @@ public sealed class WarehousesController : ControllerBase
         => Ok(ApiResponse<WarehouseDto>.Ok(await _manager.GetByIdAsync(id, ct)));
 
     [HttpPost]
+    [RequirePermission("MASTERS", PermissionAction.Create)]
     public async Task<ActionResult<ApiResponse<WarehouseDto>>> Create([FromBody] SaveWarehouseRequestDto request, CancellationToken ct = default)
         => StatusCode(StatusCodes.Status201Created, ApiResponse<WarehouseDto>.Ok(await _manager.CreateAsync(request, ct), "Warehouse created successfully."));
 
     [HttpPut("{id:long}")]
+    [RequirePermission("MASTERS", PermissionAction.Edit)]
     public async Task<ActionResult<ApiResponse<WarehouseDto>>> Update(long id, [FromBody] SaveWarehouseRequestDto request, CancellationToken ct = default)
         => Ok(ApiResponse<WarehouseDto>.Ok(await _manager.UpdateAsync(id, request, ct), "Warehouse updated successfully."));
 
     [HttpPatch("{id:long}/status")]
+    [RequirePermission("MASTERS", PermissionAction.Delete)]
     public async Task<ActionResult<ApiResponse<WarehouseDto>>> UpdateStatus(long id, [FromBody] MasterStatusRequestDto request, CancellationToken ct = default)
         => Ok(ApiResponse<WarehouseDto>.Ok(await _manager.UpdateStatusAsync(id, request.IsActive, ct), "Warehouse status updated."));
 }

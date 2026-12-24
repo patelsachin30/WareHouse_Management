@@ -39,7 +39,7 @@
 
           <div style="grid-column: 1 / -1; display:flex; flex-direction:column; gap:10px;" formArrayName="lines">
             @for (ctrl of linesArray.controls; track $index) {
-              <div [formGroupName]="$index" style="display:grid; grid-template-columns: 2fr 1fr 1fr auto; gap:10px; align-items:center; background:#f8fafc; padding:10px; border-radius:10px; border:1px solid #e2e8f0;">
+              <div [formGroupName]="$index" style="display:grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap:10px; align-items:center; background:#f8fafc; padding:10px; border-radius:10px; border:1px solid #e2e8f0;">
                 <mat-form-field appearance="outline" subscriptSizing="dynamic">
                   <mat-label>Available Lot &amp; Stack *</mat-label>
                   <mat-select formControlName="allocationKey">

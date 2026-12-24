@@ -102,8 +102,11 @@ public sealed class CalculateChargeRequestDto
     [Range(0, 10000000)]
     public decimal DiscountAmount { get; init; }
 
+    [Range(0, 100)]
     public decimal? CgstPct { get; init; }
+    [Range(0, 100)]
     public decimal? SgstPct { get; init; }
+    [Range(0, 100)]
     public decimal? IgstPct { get; init; }
     public DateOnly? DueDate { get; init; }
 
@@ -249,4 +252,13 @@ public sealed class CancelBillingItemRequestDto
 {
     [Required, MinLength(5), MaxLength(500)]
     public string Reason { get; init; } = string.Empty;
+}
+
+public sealed class AllocatePaymentRequestDto
+{
+    [Range(1, long.MaxValue)]
+    public long ChargeId { get; init; }
+
+    [Range(0.01, 100000000)]
+    public decimal Amount { get; init; }
 }

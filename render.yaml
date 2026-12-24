@@ -1,0 +1,27 @@
+services:
+  - type: web
+    name: grainstock-pro-api
+    runtime: docker
+    plan: free
+    rootDir: Backend
+    dockerfilePath: Dockerfile
+    healthCheckPath: /api/health
+    envVars:
+      - key: ASPNETCORE_ENVIRONMENT
+        value: Production
+      - key: ASPNETCORE_URLS
+        value: http://+:8080
+      - key: Swagger__Enabled
+        value: "false"
+      - key: Jwt__Issuer
+        value: GrainStockPro.Api
+      - key: Jwt__Audience
+        value: GrainStockPro.Web
+      - key: Jwt__AccessTokenExpirationMinutes
+        value: "60"
+      - key: Jwt__SigningKey
+        sync: false
+      - key: ConnectionStrings__DefaultConnection
+        sync: false
+      - key: Cors__AllowedOrigins__0
+        sync: false

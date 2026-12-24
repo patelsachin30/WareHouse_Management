@@ -1,6 +1,7 @@
 import { BreakpointObserver, Breakpoints } from '@angular/cdk/layout';
 import { CommonModule } from '@angular/common';
-import { Component, OnInit, inject, signal } from '@angular/core';
+import { Component, DestroyRef, OnInit, computed, inject, signal } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { MatButtonModule } from '@angular/material/button';
 import { MatDividerModule } from '@angular/material/divider';
 import { MatIconModule } from '@angular/material/icon';
@@ -15,6 +16,7 @@ interface NavItem {
   label: string;
   icon: string;
   route: string;
+  moduleCode?: string;
   badge?: string;
   disabled?: boolean;
 }
@@ -40,6 +42,7 @@ interface NavItem {
 })
 export class MainLayoutComponent implements OnInit {
   private readonly breakpointObserver = inject(BreakpointObserver);
+  private readonly destroyRef = inject(DestroyRef);
   protected readonly authService = inject(AuthService);
 
   protected readonly isMobile = signal(false);
@@ -47,32 +50,53 @@ export class MainLayoutComponent implements OnInit {
 
   protected readonly primaryNav: NavItem[] = [
     { label: 'Dashboard', icon: 'dashboard', route: '/dashboard' },
-    { label: 'Trader Master', icon: 'groups', route: '/masters/traders' },
-    { label: 'Grain Master', icon: 'grain', route: '/masters/grains' },
-    { label: 'Warehouse Master', icon: 'warehouse', route: '/masters/warehouses' },
-    { label: 'Godown Master', icon: 'domain', route: '/masters/godowns' },
-    { label: 'Stack Master', icon: 'view_quilt', route: '/masters/stacks' },
-    { label: 'Unit Master', icon: 'straighten', route: '/masters/units' },
-    { label: 'Inward & Weighment', icon: 'scale', route: '/inward' },
-    { label: 'Quality Inspection', icon: 'science', route: '/quality' },
-    { label: 'Lots & Allocation', icon: 'inventory_2', route: '/lots' },
-    { label: 'Warehouse Receipts', icon: 'receipt_long', route: '/receipts' },
-    { label: 'Outward & Gate Pass', icon: 'local_shipping', route: '/outward' },
-    { label: 'Stock & Ledger', icon: 'menu_book', route: '/stock' },
-    { label: 'Billing & Payments', icon: 'payments', route: '/billing' },
-    { label: 'Reports Center', icon: 'assessment', route: '/reports' },
-    { label: 'User Master', icon: 'group', route: '/users' },
-    { label: 'Roles & Permissions', icon: 'admin_panel_settings', route: '/roles' }
+    { label: 'Trader Master', icon: 'groups', route: '/masters/traders', moduleCode: 'MASTERS' },
+    { label: 'Grain Master', icon: 'grain', route: '/masters/grains', moduleCode: 'MASTERS' },
+    { label: 'Warehouse Master', icon: 'warehouse', route: '/masters/warehouses', moduleCode: 'MASTERS' },
+    { label: 'Godown Master', icon: 'domain', route: '/masters/godowns', moduleCode: 'MASTERS' },
+    { label: 'Stack Master', icon: 'view_quilt', route: '/masters/stacks', moduleCode: 'MASTERS' },
+    { label: 'Unit Master', icon: 'straighten', route: '/masters/units', moduleCode: 'MASTERS' },
+    { label: 'Inward & Weighment', icon: 'scale', route: '/inward', moduleCode: 'INWARD' },
+    { label: 'Quality Inspection', icon: 'science', route: '/quality', moduleCode: 'QUALITY' },
+    { label: 'Lots & Allocation', icon: 'inventory_2', route: '/lots', moduleCode: 'LOTS' },
+    { label: 'Warehouse Receipts', icon: 'receipt_long', route: '/receipts', moduleCode: 'RECEIPTS' },
+    { label: 'Outward & Gate Pass', icon: 'local_shipping', route: '/outward', moduleCode: 'OUTWARD' },
+    { label: 'Stock & Ledger', icon: 'menu_book', route: '/stock', moduleCode: 'STOCK' },
+    { label: 'Billing & Payments', icon: 'payments', route: '/billing', moduleCode: 'BILLING' },
+    { label: 'Reports Center', icon: 'assessment', route: '/reports', moduleCode: 'REPORTS' },
+    { label: 'User Master', icon: 'group', route: '/users', moduleCode: 'USERS' },
+    { label: 'Roles & Permissions', icon: 'admin_panel_settings', route: '/roles', moduleCode: 'ROLES' }
   ];
 
-  protected readonly upcomingNav: NavItem[] = [];
+  // Strictly show only menu items the logged-in user has canView permission for
+  protected readonly visibleNav = computed(() => {
+    const user = this.authService.currentUser();
+    if (!user) {
+      return [];
+    }
+    return this.primaryNav.filter((item) => {
+      if (!item.moduleCode) {
+        return true; // Dashboard always remains accessible as landing page
+      }
+      return this.authService.hasPermission(item.moduleCode, 'canView');
+    });
+  });
+
+  protected readonly canViewUsers = computed(() => this.authService.hasPermission('USERS', 'canView'));
+  protected readonly canViewRoles = computed(() => this.authService.hasPermission('ROLES', 'canView'));
 
   ngOnInit(): void {
-    this.breakpointObserver.observe([Breakpoints.Handset, Breakpoints.TabletPortrait]).subscribe((state) => {
-      const mobile = state.matches;
-      this.isMobile.set(mobile);
-      this.sidenavOpen.set(!mobile);
-    });
+    // Always sync latest permissions from DB so admin changes reflect immediately
+    this.authService.refreshProfile().subscribe({ error: () => undefined });
+
+    this.breakpointObserver
+      .observe([Breakpoints.Handset, Breakpoints.TabletPortrait])
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe((state) => {
+        const mobile = state.matches;
+        this.isMobile.set(mobile);
+        this.sidenavOpen.set(!mobile);
+      });
   }
 
   protected toggleSidenav(): void {

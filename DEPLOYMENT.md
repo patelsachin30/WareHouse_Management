@@ -18,13 +18,13 @@ This guide deploys **GrainStock Pro** (Angular 22 + ASP.NET Core Web API + Postg
 
 1. Create a free PostgreSQL database named `grainstock_pro`.
 2. Copy the connection details (`Host`, `Port`, `Database`, `Username`, `Password`).
-3. Run all schema migrations (`001` through `008`) in order:
+3. Run all schema migrations (`001` through `009`) in order:
    ```bash
    psql "postgresql://USER:PASSWORD@HOST:5432/grainstock_pro?sslmode=require" \
      -v ON_ERROR_STOP=1 -f Database/run_all.sql
    ```
-   > **Production Tip:** Do **not** run `005_seed_dev_data.sql` in production. Instead, run scripts `001`, `002`, `003`, `004`, `006`, `007`, `008`, then create your first real organization and admin user with a strong BCrypt hash.
-4. Confirm all **27 tables** exist (`24` core + `Warehouse_Receipt_Audit` + `Billing_Rate_Config` + `Billing_Audit_Log`).
+   > **Production Tip:** Do **not** run `005_seed_dev_data.sql` in production. Instead, run scripts `001`, `002`, `003`, `004`, `006`, `007`, `008`, `009`, then create your first real organization and admin user with a strong BCrypt hash.
+4. Confirm all **28 tables** exist (`24` core + `Warehouse_Receipt_Audit` + `Billing_Rate_Config` + `Billing_Audit_Log` + `Stack_Transfer`).
 
 ---
 

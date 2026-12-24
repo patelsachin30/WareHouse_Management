@@ -7,6 +7,8 @@ public interface IStockManager
 {
     Task<IReadOnlyList<StockSummaryItemDto>> GetStockSummaryAsync(StockSummaryFilterDto filter, CancellationToken ct = default);
     Task<PagedResult<StockLedgerEntryDto>> GetLedgerAsync(StockLedgerFilterDto filter, CancellationToken ct = default);
+    Task<PagedResult<StackTransferDto>> GetTransfersAsync(int page = 1, int pageSize = 15, CancellationToken ct = default);
+    Task<StackTransferDto> TransferStackAsync(CreateStackTransferRequestDto request, CancellationToken ct = default);
 }
 
 public interface IOutwardManager

@@ -5,6 +5,7 @@ import { FormBuilder, FormsModule, ReactiveFormsModule, Validators } from '@angu
 import { MatButtonModule } from '@angular/material/button';
 import { MatCardModule } from '@angular/material/card';
 import { MatCheckboxModule } from '@angular/material/checkbox';
+import { MatDialog } from '@angular/material/dialog';
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatIconModule } from '@angular/material/icon';
 import { MatInputModule } from '@angular/material/input';
@@ -26,6 +27,7 @@ import { AuthService } from '../../core/services/auth.service';
 import { BillingService } from '../../core/services/billing.service';
 import { MasterService } from '../../core/services/master.service';
 import { QualityLotService } from '../../core/services/quality-lot.service';
+import { ReasonDialogComponent } from '../../shared/components/reason-dialog/reason-dialog.component';
 
 @Component({
   selector: 'app-billing',
@@ -43,6 +45,7 @@ export class BillingComponent implements OnInit {
   private readonly billingService = inject(BillingService);
   private readonly masterService = inject(MasterService);
   private readonly lotService = inject(QualityLotService);
+  private readonly dialog = inject(MatDialog);
   protected readonly authService = inject(AuthService);
 
   protected readonly activeTab = signal<'charges' | 'payments' | 'ledger' | 'rates'>('charges');
@@ -214,11 +217,21 @@ export class BillingComponent implements OnInit {
   }
 
   protected cancelCharge(charge: StorageChargeDto): void {
-    const reason = window.prompt(`Cancellation reason for ${charge.chargeNo} (min 5 chars):`);
-    if (!reason || reason.trim().length < 5) return;
-    this.billingService.cancelCharge(charge.chargeId, reason.trim()).subscribe({
-      next: (res) => { this.successMessage.set(res.message); this.loadCharges(); },
-      error: (err: HttpErrorResponse) => this.errorMessage.set(err.error?.message || 'Failed to cancel charge.')
+    this.dialog.open(ReasonDialogComponent, {
+      data: {
+        title: `Cancel Charge — ${charge.chargeNo}`,
+        message: 'This will cancel the charge bill and post a REVERSAL credit to the trader ledger.',
+        label: 'Cancellation Reason',
+        confirmText: 'Cancel & Reverse',
+        minLength: 5,
+        required: true
+      }
+    }).afterClosed().subscribe((reason: string | null) => {
+      if (!reason) return;
+      this.billingService.cancelCharge(charge.chargeId, reason).subscribe({
+        next: (res) => { this.successMessage.set(res.message); this.loadCharges(); },
+        error: (err: HttpErrorResponse) => this.errorMessage.set(err.error?.message || 'Failed to cancel charge.')
+      });
     });
   }
 

@@ -19,12 +19,14 @@ public sealed class BillingController : ControllerBase
         => Ok(ApiResponse<IReadOnlyList<BillingRateConfigDto>>.Ok(await _manager.GetRateConfigsAsync(ct)));
 
     [HttpPost("rate-configs")]
+    [RequirePermission("BILLING", PermissionAction.Create)]
     public async Task<ActionResult<ApiResponse<BillingRateConfigDto>>> CreateRateConfig(
         [FromBody] SaveBillingRateConfigRequestDto request, CancellationToken ct = default)
         => StatusCode(StatusCodes.Status201Created,
             ApiResponse<BillingRateConfigDto>.Ok(await _manager.SaveRateConfigAsync(request, null, ct), "Billing rate config created."));
 
     [HttpPut("rate-configs/{configId:long}")]
+    [RequirePermission("BILLING", PermissionAction.Edit)]
     public async Task<ActionResult<ApiResponse<BillingRateConfigDto>>> UpdateRateConfig(
         long configId, [FromBody] SaveBillingRateConfigRequestDto request, CancellationToken ct = default)
         => Ok(ApiResponse<BillingRateConfigDto>.Ok(await _manager.SaveRateConfigAsync(request, configId, ct), "Billing rate config updated."));
@@ -40,6 +42,7 @@ public sealed class BillingController : ControllerBase
         => Ok(ApiResponse<PagedResult<StorageChargeDto>>.Ok(await _manager.GetChargesAsync(filter, ct)));
 
     [HttpPost("charges")]
+    [RequirePermission("BILLING", PermissionAction.Create)]
     public async Task<ActionResult<ApiResponse<StorageChargeDto>>> CreateCharge(
         [FromBody] CalculateChargeRequestDto request, CancellationToken ct = default)
     {
@@ -48,6 +51,7 @@ public sealed class BillingController : ControllerBase
     }
 
     [HttpPost("charges/{chargeId:long}/cancel")]
+    [RequirePermission("BILLING", PermissionAction.Cancel)]
     public async Task<ActionResult<ApiResponse<StorageChargeDto>>> CancelCharge(
         long chargeId, [FromBody] CancelBillingItemRequestDto request, CancellationToken ct = default)
     {
@@ -61,6 +65,7 @@ public sealed class BillingController : ControllerBase
         => Ok(ApiResponse<PagedResult<PaymentDto>>.Ok(await _manager.GetPaymentsAsync(traderId, page, pageSize, ct)));
 
     [HttpPost("payments")]
+    [RequirePermission("BILLING", PermissionAction.Create)]
     public async Task<ActionResult<ApiResponse<PaymentDto>>> RecordPayment(
         [FromBody] RecordPaymentRequestDto request, CancellationToken ct = default)
     {
@@ -68,7 +73,26 @@ public sealed class BillingController : ControllerBase
         return StatusCode(StatusCodes.Status201Created, ApiResponse<PaymentDto>.Ok(result, $"Payment {result.PaymentNo} recorded."));
     }
 
+    [HttpPost("payments/{paymentId:long}/cancel")]
+    [RequirePermission("BILLING", PermissionAction.Cancel)]
+    public async Task<ActionResult<ApiResponse<PaymentDto>>> CancelPayment(
+        long paymentId, [FromBody] CancelBillingItemRequestDto request, CancellationToken ct = default)
+    {
+        var result = await _manager.CancelPaymentAsync(paymentId, request, ct);
+        return Ok(ApiResponse<PaymentDto>.Ok(result, $"Payment {result.PaymentNo} cancelled and reversed."));
+    }
+
+    [HttpPost("payments/{paymentId:long}/allocate")]
+    [RequirePermission("BILLING", PermissionAction.Edit)]
+    public async Task<ActionResult<ApiResponse<PaymentDto>>> AllocateAdvancePayment(
+        long paymentId, [FromBody] AllocatePaymentRequestDto request, CancellationToken ct = default)
+    {
+        var result = await _manager.AllocateAdvancePaymentAsync(paymentId, request, ct);
+        return Ok(ApiResponse<PaymentDto>.Ok(result, $"Advance payment {result.PaymentNo} allocated."));
+    }
+
     [HttpGet("payments/{paymentId:long}/receipt-pdf")]
+    [RequirePermission("BILLING", PermissionAction.Export)]
     public async Task<IActionResult> GetPaymentReceiptPdf(long paymentId, [FromQuery] bool download = false, CancellationToken ct = default)
     {
         var (pdfBytes, fileName) = await _manager.GeneratePaymentReceiptPdfAsync(paymentId, ct);

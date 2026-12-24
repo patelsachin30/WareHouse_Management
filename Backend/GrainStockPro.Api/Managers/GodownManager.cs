@@ -99,6 +99,7 @@ public sealed class GodownManager : IGodownManager
     {
         var orgId = _tenant.OrganizationId;
         var code = request.GodownCode.Trim().ToUpperInvariant();
+        await EnsureDependenciesAndCapacityAsync(orgId, request.WarehouseId, request.CapacityUnitId, request.TotalCapacity, null, ct);
         await EnsureNoDuplicateCodeAsync(orgId, request.WarehouseId, code, null, ct);
 
         const string sql = """
@@ -145,7 +146,12 @@ public sealed class GodownManager : IGodownManager
         {
             throw new AppException($"Total capacity cannot be less than occupied capacity ({existing.OccupiedCapacity:0.000}).");
         }
+        if (existing.OccupiedCapacity > 0 && (request.WarehouseId != existing.WarehouseId || request.CapacityUnitId != existing.CapacityUnitId))
+        {
+            throw new AppException("Cannot change warehouse or capacity unit while godown has occupied stock.");
+        }
 
+        await EnsureDependenciesAndCapacityAsync(orgId, request.WarehouseId, request.CapacityUnitId, request.TotalCapacity, id, ct);
         await EnsureNoDuplicateCodeAsync(orgId, request.WarehouseId, code, id, ct);
 
         const string sql = """
@@ -188,14 +194,72 @@ public sealed class GodownManager : IGodownManager
 
     public async Task<GodownDto> UpdateStatusAsync(long id, bool isActive, CancellationToken ct = default)
     {
+        var orgId = _tenant.OrganizationId;
+        if (!isActive)
+        {
+            var existing = await GetByIdAsync(id, ct);
+            if (existing.OccupiedCapacity > 0)
+            {
+                throw new AppException($"Cannot deactivate godown '{existing.GodownCode}' while it holds {existing.OccupiedCapacity:0.000} stock.");
+            }
+            var activeStacks = await _dbHelper.ExecuteScalarAsync<int>(
+                "SELECT COUNT(*)::INT FROM stack_master WHERE organization_id = @OrgId AND godown_id = @Id AND is_active = TRUE;",
+                new { OrgId = orgId, Id = id }, cancellationToken: ct);
+            if (activeStacks > 0)
+            {
+                throw new AppException($"Cannot deactivate godown '{existing.GodownCode}' while {activeStacks} active stack(s) exist.");
+            }
+        }
+
         const string sql = """
             UPDATE godown_master SET is_active = @IsActive, modified_by = @UserId
             WHERE organization_id = @OrgId AND godown_id = @Id;
             """;
         var affected = await _dbHelper.ExecuteAsync(
-            sql, new { IsActive = isActive, UserId = _tenant.UserId, OrgId = _tenant.OrganizationId, Id = id }, cancellationToken: ct);
+            sql, new { IsActive = isActive, UserId = _tenant.UserId, OrgId = orgId, Id = id }, cancellationToken: ct);
         if (affected == 0) throw new NotFoundException("Godown not found in your organization.");
         return await GetByIdAsync(id, ct);
+    }
+
+    private async Task EnsureDependenciesAndCapacityAsync(
+        long orgId, long warehouseId, long capacityUnitId, decimal newCapacity, long? excludeGodownId, CancellationToken ct)
+    {
+        var wh = await _dbHelper.QueryFirstOrDefaultAsync<(decimal TotalCapacity, long CapacityUnitId, decimal WhFactor, bool IsActive)?>(
+            """
+            SELECT w.total_capacity, w.capacity_unit_id, u.base_factor_kg AS wh_factor, w.is_active
+            FROM warehouse_master w
+            JOIN unit_master u ON u.organization_id = w.organization_id AND u.unit_id = w.capacity_unit_id
+            WHERE w.organization_id = @OrgId AND w.warehouse_id = @WarehouseId;
+            """,
+            new { OrgId = orgId, WarehouseId = warehouseId }, cancellationToken: ct);
+        if (wh is null || !wh.Value.IsActive)
+        {
+            throw new AppException("Selected warehouse does not exist or is inactive in your organization.");
+        }
+
+        var unitFactor = await _dbHelper.ExecuteScalarAsync<decimal?>(
+            "SELECT base_factor_kg FROM unit_master WHERE organization_id = @OrgId AND unit_id = @UnitId AND is_active = TRUE;",
+            new { OrgId = orgId, UnitId = capacityUnitId }, cancellationToken: ct)
+            ?? throw new AppException("Selected capacity unit does not exist or is inactive in your organization.");
+
+        var siblingCapacityInKg = await _dbHelper.ExecuteScalarAsync<decimal>(
+            """
+            SELECT COALESCE(SUM(g.total_capacity * u.base_factor_kg), 0)
+            FROM godown_master g
+            JOIN unit_master u ON u.organization_id = g.organization_id AND u.unit_id = g.capacity_unit_id
+            WHERE g.organization_id = @OrgId
+              AND g.warehouse_id = @WarehouseId
+              AND g.is_active = TRUE
+              AND (@ExcludeId::BIGINT IS NULL OR g.godown_id <> @ExcludeId);
+            """,
+            new { OrgId = orgId, WarehouseId = warehouseId, ExcludeId = excludeGodownId }, cancellationToken: ct);
+
+        var totalInKg = siblingCapacityInKg + (newCapacity * unitFactor);
+        var warehouseMaxInKg = wh.Value.TotalCapacity * wh.Value.WhFactor;
+        if (warehouseMaxInKg > 0 && totalInKg > warehouseMaxInKg)
+        {
+            throw new AppException("Combined godown capacities cannot exceed the parent warehouse's total capacity.");
+        }
     }
 
     private async Task EnsureNoDuplicateCodeAsync(long orgId, long warehouseId, string code, long? excludeId, CancellationToken ct)

@@ -17,7 +17,7 @@
 
     <div class="nav-section-label">Core Modules</div>
     <mat-nav-list class="nav-list">
-      @for (item of primaryNav; track item.route) {
+      @for (item of visibleNav(); track item.route) {
         <a
           mat-list-item
           [routerLink]="item.route"
@@ -27,20 +27,6 @@
           <mat-icon matListItemIcon>{{ item.icon }}</mat-icon>
           <span matListItemTitle>{{ item.label }}</span>
         </a>
-      }
-    </mat-nav-list>
-
-    <mat-divider class="nav-divider"></mat-divider>
-    <div class="nav-section-label">Operations</div>
-    <mat-nav-list class="nav-list">
-      @for (item of upcomingNav; track item.label) {
-        <div mat-list-item class="disabled-item">
-          <mat-icon matListItemIcon>{{ item.icon }}</mat-icon>
-          <span matListItemTitle>{{ item.label }}</span>
-          @if (item.badge) {
-            <span matListItemMeta class="soon-badge">{{ item.badge }}</span>
-          }
-        </div>
       }
     </mat-nav-list>
 
@@ -81,15 +67,21 @@
           <strong>{{ authService.currentUser()?.fullName }}</strong>
           <span>{{ authService.currentUser()?.email }}</span>
         </div>
-        <mat-divider></mat-divider>
-        <button mat-menu-item routerLink="/users">
-          <mat-icon>group</mat-icon>
-          <span>User Management</span>
-        </button>
-        <button mat-menu-item routerLink="/roles">
-          <mat-icon>admin_panel_settings</mat-icon>
-          <span>Roles &amp; Permissions</span>
-        </button>
+        @if (canViewUsers() || canViewRoles()) {
+          <mat-divider></mat-divider>
+          @if (canViewUsers()) {
+            <button mat-menu-item routerLink="/users">
+              <mat-icon>group</mat-icon>
+              <span>User Management</span>
+            </button>
+          }
+          @if (canViewRoles()) {
+            <button mat-menu-item routerLink="/roles">
+              <mat-icon>admin_panel_settings</mat-icon>
+              <span>Roles &amp; Permissions</span>
+            </button>
+          }
+        }
         <mat-divider></mat-divider>
         <button mat-menu-item (click)="logout()">
           <mat-icon color="warn">logout</mat-icon>

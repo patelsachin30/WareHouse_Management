@@ -100,16 +100,19 @@ public static class OutwardPdfGenerator
                         foreach (var d in outward.Details)
                         {
                             var bg = i % 2 == 0 ? "#F8FAFC" : "#FFFFFF";
+                            var displayBags = outward.OutwardStatus is "APPROVED" or "DISPATCHED" ? d.ReleasedBags : d.RequestedBags;
+                            var displayWeight = outward.OutwardStatus is "APPROVED" or "DISPATCHED" ? d.ReleasedWeight : d.RequestedWeight;
                             table.Cell().Background(bg).BorderBottom(0.5f).BorderColor(BorderGray).Padding(5).Text(i.ToString()).FontSize(8.2f);
                             table.Cell().Background(bg).BorderBottom(0.5f).BorderColor(BorderGray).Padding(5).Text(d.LotNo).FontSize(8.2f).SemiBold();
                             table.Cell().Background(bg).BorderBottom(0.5f).BorderColor(BorderGray).Padding(5).Text(d.GrainName).FontSize(8.2f);
                             table.Cell().Background(bg).BorderBottom(0.5f).BorderColor(BorderGray).Padding(5).Text($"{d.GodownName} / {d.StackCode}").FontSize(8.2f);
-                            table.Cell().Background(bg).BorderBottom(0.5f).BorderColor(BorderGray).Padding(5).AlignRight().Text(d.RequestedBags.ToString("N0")).FontSize(8.2f);
-                            table.Cell().Background(bg).BorderBottom(0.5f).BorderColor(BorderGray).Padding(5).AlignRight().Text(d.RequestedWeight.ToString("N3")).FontSize(8.2f).SemiBold();
+                            table.Cell().Background(bg).BorderBottom(0.5f).BorderColor(BorderGray).Padding(5).AlignRight().Text(displayBags.ToString("N0")).FontSize(8.2f);
+                            table.Cell().Background(bg).BorderBottom(0.5f).BorderColor(BorderGray).Padding(5).AlignRight().Text(displayWeight.ToString("N3")).FontSize(8.2f).SemiBold();
                             i++;
                         }
 
-                        table.Cell().ColumnSpan(4).Background("#F0FDF4").BorderTop(1).BorderColor(BrandGreen).Padding(6).AlignRight().Text("TOTAL RELEASED:").Bold().FontColor(BrandGreen);
+                        var totalLabel = outward.IsCancelled ? "TOTAL (CANCELLED):" : "TOTAL RELEASED:";
+                        table.Cell().ColumnSpan(4).Background("#F0FDF4").BorderTop(1).BorderColor(BrandGreen).Padding(6).AlignRight().Text(totalLabel).Bold().FontColor(outward.IsCancelled ? "#DC2626" : BrandGreen);
                         table.Cell().Background("#F0FDF4").BorderTop(1).BorderColor(BrandGreen).Padding(6).AlignRight().Text(outward.TotalBags.ToString("N0")).Bold().FontColor(BrandGreen);
                         table.Cell().Background("#F0FDF4").BorderTop(1).BorderColor(BrandGreen).Padding(6).AlignRight().Text(outward.TotalNetWeight.ToString("N3")).Bold().FontColor(BrandGreen);
                     });
@@ -122,7 +125,8 @@ public static class OutwardPdfGenerator
                     });
                 });
 
-                page.Footer().AlignCenter().Text($"GrainStock Pro  |  {outward.OutwardNo}  |  Generated {DateTimeOffset.Now:dd MMM yyyy HH:mm}").FontSize(7.5f).FontColor(MutedText);
+                var istNow = TimeZoneInfo.ConvertTime(DateTimeOffset.UtcNow, TimeZoneInfo.FindSystemTimeZoneById("India Standard Time"));
+                page.Footer().AlignCenter().Text($"GrainStock Pro  |  {outward.OutwardNo}  |  Generated {istNow:dd MMM yyyy HH:mm} IST").FontSize(7.5f).FontColor(MutedText);
             });
         }).GeneratePdf();
     }

@@ -59,6 +59,7 @@ export class DashboardComponent implements OnInit, AfterViewInit, OnDestroy {
   private flowChart?: Chart;
   private capacityChart?: Chart;
   private viewReady = false;
+  private chartTimer: ReturnType<typeof setTimeout> | null = null;
 
   protected readonly isLoading = signal(true);
   protected readonly errorMessage = signal<string | null>(null);
@@ -74,11 +75,15 @@ export class DashboardComponent implements OnInit, AfterViewInit, OnDestroy {
     this.viewReady = true;
     const charts = this.overview()?.charts;
     if (charts) {
-      setTimeout(() => this.renderCharts(charts));
+      this.chartTimer = setTimeout(() => this.renderCharts(charts));
     }
   }
 
   ngOnDestroy(): void {
+    if (this.chartTimer) {
+      clearTimeout(this.chartTimer);
+      this.chartTimer = null;
+    }
     this.destroyCharts();
   }
 
@@ -91,7 +96,8 @@ export class DashboardComponent implements OnInit, AfterViewInit, OnDestroy {
         this.isLoading.set(false);
         this.overview.set(res.data);
         if (this.viewReady && res.data?.charts) {
-          setTimeout(() => this.renderCharts(res.data!.charts));
+          if (this.chartTimer) clearTimeout(this.chartTimer);
+          this.chartTimer = setTimeout(() => this.renderCharts(res.data!.charts));
         }
       },
       error: (err: HttpErrorResponse) => {
@@ -99,7 +105,7 @@ export class DashboardComponent implements OnInit, AfterViewInit, OnDestroy {
         this.destroyCharts();
         this.overview.set(null);
         if (err.status === 0) {
-          this.errorMessage.set('Cannot reach backend API. Verify the server is running on port 5050.');
+          this.errorMessage.set('Cannot reach backend API. Verify the API server is running.');
         } else if (err.status === 503) {
           this.errorMessage.set(
             err.error?.message ||

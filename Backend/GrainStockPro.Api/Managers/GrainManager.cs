@@ -178,12 +178,24 @@ public sealed class GrainManager : IGrainManager
 
     public async Task<GrainDto> UpdateStatusAsync(long id, bool isActive, CancellationToken ct = default)
     {
+        var orgId = _tenant.OrganizationId;
+        if (!isActive)
+        {
+            var hasActiveLots = await _dbHelper.ExecuteScalarAsync<bool>(
+                "SELECT EXISTS (SELECT 1 FROM lot_master WHERE organization_id = @OrgId AND grain_id = @Id AND is_cancelled = FALSE AND available_weight > 0);",
+                new { OrgId = orgId, Id = id }, cancellationToken: ct);
+            if (hasActiveLots)
+            {
+                throw new AppException("Cannot deactivate a grain commodity that has active stock in lots.");
+            }
+        }
+
         const string sql = """
             UPDATE grain_master SET is_active = @IsActive, modified_by = @UserId
             WHERE organization_id = @OrgId AND grain_id = @Id;
             """;
         var affected = await _dbHelper.ExecuteAsync(
-            sql, new { IsActive = isActive, UserId = _tenant.UserId, OrgId = _tenant.OrganizationId, Id = id }, cancellationToken: ct);
+            sql, new { IsActive = isActive, UserId = _tenant.UserId, OrgId = orgId, Id = id }, cancellationToken: ct);
         if (affected == 0) throw new NotFoundException("Grain commodity not found in your organization.");
         return await GetByIdAsync(id, ct);
     }

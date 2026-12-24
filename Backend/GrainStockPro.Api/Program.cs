@@ -59,8 +59,17 @@ builder.Services.AddScoped<IReportManager, ReportManager>();
 // Register Controllers
 builder.Services.AddControllers();
 
-// Configure JWT Bearer Authentication (ready for Auth module implementation)
+// Configure JWT Bearer Authentication with strict fail-fast validation
 var jwtSettings = builder.Configuration.GetSection(JwtSettings.SectionName).Get<JwtSettings>() ?? new JwtSettings();
+if (string.IsNullOrWhiteSpace(jwtSettings.SigningKey) || Encoding.UTF8.GetByteCount(jwtSettings.SigningKey) < 32)
+{
+    throw new InvalidOperationException("Jwt:SigningKey must be configured and at least 32 bytes long.");
+}
+if (string.IsNullOrWhiteSpace(jwtSettings.Issuer) || string.IsNullOrWhiteSpace(jwtSettings.Audience))
+{
+    throw new InvalidOperationException("Jwt:Issuer and Jwt:Audience must be configured.");
+}
+
 builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
     .AddJwtBearer(options =>
     {
@@ -68,15 +77,13 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
         options.SaveToken = true;
         options.TokenValidationParameters = new TokenValidationParameters
         {
-            ValidateIssuer = !string.IsNullOrWhiteSpace(jwtSettings.Issuer),
+            ValidateIssuer = true,
             ValidIssuer = jwtSettings.Issuer,
-            ValidateAudience = !string.IsNullOrWhiteSpace(jwtSettings.Audience),
+            ValidateAudience = true,
             ValidAudience = jwtSettings.Audience,
             ValidateLifetime = true,
-            ValidateIssuerSigningKey = !string.IsNullOrWhiteSpace(jwtSettings.SigningKey),
-            IssuerSigningKey = !string.IsNullOrWhiteSpace(jwtSettings.SigningKey)
-                ? new SymmetricSecurityKey(Encoding.UTF8.GetBytes(jwtSettings.SigningKey))
-                : null,
+            ValidateIssuerSigningKey = true,
+            IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(jwtSettings.SigningKey)),
             ClockSkew = TimeSpan.FromMinutes(1)
         };
     });
@@ -166,6 +173,13 @@ app.UseAuthentication();
 app.UseAuthorization();
 
 app.MapControllers();
-app.MapGet("/", () => Results.Redirect("/swagger")).ExcludeFromDescription();
+if (app.Environment.IsDevelopment() || swaggerEnabled)
+{
+    app.MapGet("/", () => Results.Redirect("/swagger")).ExcludeFromDescription();
+}
+else
+{
+    app.MapGet("/", () => Results.Ok(new { service = "GrainStock Pro API", status = "running" })).ExcludeFromDescription();
+}
 
 app.Run();

@@ -29,14 +29,17 @@ public sealed class GodownsController : ControllerBase
         => Ok(ApiResponse<GodownDto>.Ok(await _manager.GetByIdAsync(id, ct)));
 
     [HttpPost]
+    [RequirePermission("MASTERS", PermissionAction.Create)]
     public async Task<ActionResult<ApiResponse<GodownDto>>> Create([FromBody] SaveGodownRequestDto request, CancellationToken ct = default)
         => StatusCode(StatusCodes.Status201Created, ApiResponse<GodownDto>.Ok(await _manager.CreateAsync(request, ct), "Godown created successfully."));
 
     [HttpPut("{id:long}")]
+    [RequirePermission("MASTERS", PermissionAction.Edit)]
     public async Task<ActionResult<ApiResponse<GodownDto>>> Update(long id, [FromBody] SaveGodownRequestDto request, CancellationToken ct = default)
         => Ok(ApiResponse<GodownDto>.Ok(await _manager.UpdateAsync(id, request, ct), "Godown updated successfully."));
 
     [HttpPatch("{id:long}/status")]
+    [RequirePermission("MASTERS", PermissionAction.Delete)]
     public async Task<ActionResult<ApiResponse<GodownDto>>> UpdateStatus(long id, [FromBody] MasterStatusRequestDto request, CancellationToken ct = default)
         => Ok(ApiResponse<GodownDto>.Ok(await _manager.UpdateStatusAsync(id, request.IsActive, ct), "Godown status updated."));
 }

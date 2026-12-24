@@ -94,6 +94,10 @@ public sealed class RoleManager : IRoleManager
         {
             throw new AppException("System roles cannot be deactivated.");
         }
+        if (existing.IsSystemRole && !_currentTenant.IsSuperAdmin)
+        {
+            throw new ForbiddenException("Only a SUPER_ADMIN can modify system roles.");
+        }
 
         const string sql = """
             UPDATE role_master
@@ -162,7 +166,11 @@ public sealed class RoleManager : IRoleManager
         var orgId = _currentTenant.OrganizationId;
         var userId = _currentTenant.UserId;
 
-        await GetRoleByIdAsync(orgId, roleId, cancellationToken);
+        var role = await GetRoleByIdAsync(orgId, roleId, cancellationToken);
+        if (role.IsSystemRole && !_currentTenant.IsSuperAdmin)
+        {
+            throw new ForbiddenException("Only a SUPER_ADMIN can modify permissions of system roles.");
+        }
 
         await _dbHelper.ExecuteInTransactionAsync(async (_, transaction) =>
         {

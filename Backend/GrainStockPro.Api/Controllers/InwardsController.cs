@@ -22,6 +22,7 @@ public sealed class InwardsController : ControllerBase
     /// Searches the Grain Inward register with pagination and filters (Trader, Date Range, Vehicle No, Status).
     /// </summary>
     [HttpGet]
+    [RequirePermission("INWARD", PermissionAction.View)]
     public async Task<ActionResult<ApiResponse<PagedResult<InwardDto>>>> GetPaged(
         [FromQuery] InwardFilterDto filter,
         CancellationToken ct = default)
@@ -45,6 +46,7 @@ public sealed class InwardsController : ControllerBase
     /// Creates a new Grain Inward entry (Draft or Submit) with auto-generated Inward No and weighment slip(s).
     /// </summary>
     [HttpPost]
+    [RequirePermission("INWARD", PermissionAction.Create)]
     public async Task<ActionResult<ApiResponse<InwardDto>>> Create(
         [FromBody] SaveInwardRequestDto request,
         CancellationToken ct = default)
@@ -60,6 +62,7 @@ public sealed class InwardsController : ControllerBase
     /// Updates a DRAFT inward entry and optionally submits it for Lot Creation.
     /// </summary>
     [HttpPut("{inwardId:long}")]
+    [RequirePermission("INWARD", PermissionAction.Edit)]
     public async Task<ActionResult<ApiResponse<InwardDto>>> Update(
         long inwardId,
         [FromBody] SaveInwardRequestDto request,
@@ -76,6 +79,7 @@ public sealed class InwardsController : ControllerBase
     /// Submits an existing DRAFT inward entry so it becomes available for Lot Creation.
     /// </summary>
     [HttpPost("{inwardId:long}/submit")]
+    [RequirePermission("INWARD", PermissionAction.Edit)]
     public async Task<ActionResult<ApiResponse<InwardDto>>> Submit(long inwardId, CancellationToken ct = default)
     {
         var result = await _inwardManager.SubmitAsync(inwardId, ct);
@@ -86,6 +90,7 @@ public sealed class InwardsController : ControllerBase
     /// Appends an additional weighment slip (e.g., TARE, REWEIGH) to an existing inward entry.
     /// </summary>
     [HttpPost("{inwardId:long}/weighments")]
+    [RequirePermission("INWARD", PermissionAction.Edit)]
     public async Task<ActionResult<ApiResponse<InwardWeighmentDto>>> AddWeighment(
         long inwardId,
         [FromBody] SaveInwardWeighmentRequestDto request,
@@ -99,6 +104,7 @@ public sealed class InwardsController : ControllerBase
     /// Cancels an inward entry (allowed only when no active lots exist).
     /// </summary>
     [HttpPatch("{inwardId:long}/cancel")]
+    [RequirePermission("INWARD", PermissionAction.Cancel)]
     public async Task<ActionResult<ApiResponse<InwardDto>>> Cancel(
         long inwardId,
         [FromBody] CancelInwardRequestDto request,

@@ -29,6 +29,7 @@ public sealed class ReceiptsController : ControllerBase
         => Ok(ApiResponse<WarehouseReceiptDto>.Ok(await _manager.GetByIdAsync(receiptId, ct)));
 
     [HttpPost]
+    [RequirePermission("RECEIPTS", PermissionAction.Create)]
     public async Task<ActionResult<ApiResponse<WarehouseReceiptDto>>> Create(
         [FromBody] CreateWarehouseReceiptRequestDto request, CancellationToken ct = default)
     {
@@ -42,6 +43,7 @@ public sealed class ReceiptsController : ControllerBase
     /// Set reprint=true for duplicate copy stamp &amp; audit logging.
     /// </summary>
     [HttpGet("{receiptId:long}/pdf")]
+    [RequirePermission("RECEIPTS", PermissionAction.Export)]
     public async Task<IActionResult> GetPdf(
         long receiptId,
         [FromQuery] bool download = false,
@@ -59,6 +61,7 @@ public sealed class ReceiptsController : ControllerBase
     }
 
     [HttpPost("{receiptId:long}/request-cancellation")]
+    [RequirePermission("RECEIPTS", PermissionAction.Cancel)]
     public async Task<ActionResult<ApiResponse<WarehouseReceiptDto>>> RequestCancellation(
         long receiptId, [FromBody] ReceiptCancellationRequestDto request, CancellationToken ct = default)
     {
@@ -67,6 +70,7 @@ public sealed class ReceiptsController : ControllerBase
     }
 
     [HttpPost("{receiptId:long}/approve-cancellation")]
+    [RequirePermission("RECEIPTS", PermissionAction.Approve)]
     public async Task<ActionResult<ApiResponse<WarehouseReceiptDto>>> ApproveCancellation(
         long receiptId, [FromBody] ReceiptApprovalDecisionDto request, CancellationToken ct = default)
     {
@@ -75,6 +79,7 @@ public sealed class ReceiptsController : ControllerBase
     }
 
     [HttpPost("{receiptId:long}/reject-cancellation")]
+    [RequirePermission("RECEIPTS", PermissionAction.Approve)]
     public async Task<ActionResult<ApiResponse<WarehouseReceiptDto>>> RejectCancellation(
         long receiptId, [FromBody] ReceiptApprovalDecisionDto request, CancellationToken ct = default)
     {

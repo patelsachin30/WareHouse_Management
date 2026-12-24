@@ -45,10 +45,29 @@ public sealed class BillingManager : IBillingManager
         var userId = _tenant.UserId;
         var code = request.ConfigCode.Trim().ToUpperInvariant();
 
+        if (request.DefaultIgstPct > 0 && (request.DefaultCgstPct > 0 || request.DefaultSgstPct > 0))
+        {
+            throw new AppException("Cannot combine Default IGST with Default CGST/SGST.");
+        }
+        if (request.WarehouseId.HasValue)
+        {
+            var whOk = await _dbHelper.ExecuteScalarAsync<bool>(
+                "SELECT EXISTS (SELECT 1 FROM warehouse_master WHERE organization_id = @OrgId AND warehouse_id = @WhId);",
+                new { OrgId = orgId, WhId = request.WarehouseId.Value }, cancellationToken: ct);
+            if (!whOk) throw new AppException("Selected warehouse does not exist in your organization.");
+        }
+        if (request.GrainId.HasValue)
+        {
+            var grOk = await _dbHelper.ExecuteScalarAsync<bool>(
+                "SELECT EXISTS (SELECT 1 FROM grain_master WHERE organization_id = @OrgId AND grain_id = @GrId);",
+                new { OrgId = orgId, GrId = request.GrainId.Value }, cancellationToken: ct);
+            if (!grOk) throw new AppException("Selected grain does not exist in your organization.");
+        }
+
         long id;
         if (configId.HasValue)
         {
-            await _dbHelper.ExecuteAsync("""
+            var affected = await _dbHelper.ExecuteAsync("""
                 UPDATE billing_rate_config
                 SET warehouse_id = @WarehouseId, grain_id = @GrainId,
                     config_code = @Code, config_name = @Name,
@@ -67,6 +86,7 @@ public sealed class BillingManager : IBillingManager
                     request.DefaultSgstPct, request.DefaultIgstPct, request.IsActive, UserId = userId,
                     OrgId = orgId, Id = configId.Value
                 }, cancellationToken: ct);
+            if (affected == 0) throw new NotFoundException("Billing rate configuration not found in your organization.");
             id = configId.Value;
         }
         else
@@ -171,11 +191,38 @@ public sealed class BillingManager : IBillingManager
 
         var chargeId = await _dbHelper.ExecuteInTransactionAsync(async (_, tx) =>
         {
+            // Lock lot first to serialize overlapping billing checks (C-5)
+            await _dbHelper.ExecuteAsync(
+                "SELECT lot_id FROM lot_master WHERE organization_id = @OrgId AND lot_id = @LotId FOR UPDATE;",
+                new { OrgId = orgId, request.LotId }, tx, cancellationToken: ct);
+
             var (lot, config) = await LoadLotAndConfigAsync(orgId, request.LotId, request.RateConfigId, tx, ct);
+
+            // Prevent duplicate/overlapping non-cancelled billing periods for same (lot, charge_type) (C-5)
+            var overlapChargeNo = await _dbHelper.ExecuteScalarAsync<string?>("""
+                SELECT charge_no FROM storage_charges
+                WHERE organization_id = @OrgId
+                  AND lot_id = @LotId
+                  AND charge_type = @ChargeType
+                  AND is_cancelled = FALSE
+                  AND billing_from <= @BillingTo
+                  AND billing_to >= @BillingFrom
+                LIMIT 1;
+                """, new { OrgId = orgId, request.LotId, config.ChargeType, request.BillingFrom, request.BillingTo }, tx, cancellationToken: ct);
+            if (!string.IsNullOrWhiteSpace(overlapChargeNo))
+            {
+                throw new ConflictException(
+                    $"Billing period overlaps with existing active charge '{overlapChargeNo}' for this lot and charge type '{config.ChargeType}'.");
+            }
+
+            // Compute time-weighted average stock held during [BillingFrom, BillingTo] accounting for partial/full outwards (H-12)
+            var (avgWeightInLotUnit, avgBags) = await ComputeTimeWeightedLotBalanceAsync(
+                orgId, lot, request.BillingFrom, request.BillingTo, tx, ct);
+            var avgQuintals = UnitConversionHelper.ToQuintals(avgWeightInLotUnit, lot.UnitFactorKg);
 
             var calc = BillingCalculator.Calculate(
                 config, request.BillingFrom, request.BillingTo,
-                lot.QuantityQuintals, lot.AvailableBags,
+                avgQuintals, avgBags,
                 request.OverrideRateAmount, request.DiscountAmount,
                 request.CgstPct, request.SgstPct, request.IgstPct);
 
@@ -187,6 +234,7 @@ public sealed class BillingManager : IBillingManager
             const string insertSql = """
                 INSERT INTO storage_charges (
                     organization_id, charge_no, warehouse_id, trader_id, lot_id,
+                    rate_config_id, rate_method, billable_bags,
                     charge_type, billing_from, billing_to, billing_days, billable_weight, unit_id,
                     rate_per_unit, base_amount, discount_amount, taxable_amount,
                     cgst_pct, sgst_pct, igst_pct, tax_amount, total_amount,
@@ -195,6 +243,7 @@ public sealed class BillingManager : IBillingManager
                 )
                 VALUES (
                     @OrgId, @ChargeNo, @WarehouseId, @TraderId, @LotId,
+                    @RateConfigId, @RateMethod, @BillableBags,
                     @ChargeType, @BillingFrom, @BillingTo, @BillingDays, @BillableWeight, @UnitId,
                     @RatePerUnit, @BaseAmount, @DiscountAmount, @TaxableAmount,
                     @Cgst, @Sgst, @Igst, @TaxAmount, @TotalAmount,
@@ -204,11 +253,16 @@ public sealed class BillingManager : IBillingManager
                 RETURNING charge_id;
                 """;
 
+            var storedBillableWeight = config.RateMethod.Contains("QUINTAL", StringComparison.OrdinalIgnoreCase)
+                ? avgWeightInLotUnit
+                : (config.RateMethod == "FLAT_AMOUNT" ? 0m : avgWeightInLotUnit);
+
             var newChargeId = await _dbHelper.ExecuteScalarAsync<long>(insertSql, new
             {
                 OrgId = orgId, ChargeNo = chargeNo, lot.WarehouseId, lot.TraderId, lot.LotId,
+                RateConfigId = config.RateConfigId, config.RateMethod, BillableBags = avgBags,
                 config.ChargeType, request.BillingFrom, request.BillingTo,
-                BillingDays = calc.EffectiveDays, BillableWeight = lot.AvailableWeight > 0 ? lot.AvailableWeight : 1m,
+                BillingDays = calc.EffectiveDays, BillableWeight = storedBillableWeight,
                 lot.UnitId, calc.RatePerUnit, calc.BaseAmount, calc.DiscountAmount, calc.TaxableAmount,
                 Cgst = cgst, Sgst = sgst, Igst = igst, calc.TaxAmount, calc.TotalAmount,
                 DueDate = request.DueDate ?? request.BillingTo.AddDays(15),
@@ -257,7 +311,7 @@ public sealed class BillingManager : IBillingManager
                 """, new { UserId = userId, Reason = request.Reason.Trim(), OrgId = orgId, ChargeId = chargeId }, tx, cancellationToken: ct);
 
             await AdjustTraderBalanceAndLedgerAsync(
-                orgId, row.WarehouseId, row.TraderId, "REVERSAL", chargeId, "CREDIT",
+                orgId, row.WarehouseId, row.TraderId, "CHARGE_REVERSAL", chargeId, "CREDIT",
                 row.TotalAmount, $"Reversal of cancelled charge {row.ChargeNo}: {request.Reason.Trim()}", userId, tx, ct);
 
             await WriteBillingAuditAsync(orgId, "CHARGE", chargeId, "CANCELLED", request.Reason.Trim(), row.TotalAmount, userId, tx, ct);
@@ -309,6 +363,12 @@ public sealed class BillingManager : IBillingManager
         var orgId = _tenant.OrganizationId;
         var userId = _tenant.UserId;
 
+        // Fix C-6: A REFUND cannot mark a Storage_Charge invoice as PAID while increasing trader debt!
+        if (request.PaymentType == "REFUND" && request.ChargeId.HasValue)
+        {
+            throw new AppException("A REFUND payment cannot be linked directly to a charge bill. Record it as an unallocated refund against the trader account.");
+        }
+
         var paymentId = await _dbHelper.ExecuteInTransactionAsync(async (_, tx) =>
         {
             decimal allocated = 0m;
@@ -322,6 +382,7 @@ public sealed class BillingManager : IBillingManager
 
                 if (charge.IsCancelled) throw new AppException("Cannot record payment against a cancelled charge.");
                 if (charge.TraderId != request.TraderId) throw new AppException("Selected charge does not belong to the selected trader.");
+                if (charge.WarehouseId != request.WarehouseId) throw new AppException("Selected charge does not belong to the selected warehouse.");
 
                 BillingCalculator.ValidatePaymentAllocation(request.PaymentAmount, charge.BalanceAmount);
                 allocated = request.PaymentAmount;
@@ -374,17 +435,135 @@ public sealed class BillingManager : IBillingManager
                 Remarks = request.Remarks?.Trim(), UserId = userId
             }, tx, cancellationToken: ct);
 
-            var entryType = request.PaymentType == "REFUND" ? "DEBIT" : "CREDIT";
+            var isRefund = request.PaymentType == "REFUND";
+            var sourceType = isRefund ? "REFUND" : "PAYMENT";
+            var entryType = isRefund ? "DEBIT" : "CREDIT";
             await AdjustTraderBalanceAndLedgerAsync(
-                orgId, request.WarehouseId, request.TraderId, "PAYMENT", newPaymentId, entryType,
-                request.PaymentAmount, $"{request.PaymentMode} payment {paymentNo}" +
+                orgId, request.WarehouseId, request.TraderId, sourceType, newPaymentId, entryType,
+                request.PaymentAmount, $"{request.PaymentMode} {request.PaymentType.ToLowerInvariant()} {paymentNo}" +
                 (string.IsNullOrWhiteSpace(request.ReferenceNo) ? "" : $" (Ref: {request.ReferenceNo.Trim()})"),
                 userId, tx, ct);
 
             await WriteBillingAuditAsync(orgId, "PAYMENT", newPaymentId, "CREATED",
-                $"{paymentNo} {request.PaymentMode} ₹{request.PaymentAmount:0.00}", request.PaymentAmount, userId, tx, ct);
+                $"{paymentNo} {request.PaymentType} {request.PaymentMode} ₹{request.PaymentAmount:0.00}", request.PaymentAmount, userId, tx, ct);
 
             return newPaymentId;
+        }, cancellationToken: ct);
+
+        return await GetPaymentByIdAsync(paymentId, ct);
+    }
+
+    public async Task<PaymentDto> CancelPaymentAsync(
+        long paymentId, CancelBillingItemRequestDto request, CancellationToken ct = default)
+    {
+        if (!_tenant.IsAdmin) throw new ForbiddenException("Only administrators can cancel payments.");
+        var orgId = _tenant.OrganizationId;
+        var userId = _tenant.UserId;
+
+        await _dbHelper.ExecuteInTransactionAsync(async (_, tx) =>
+        {
+            var pay = await _dbHelper.QueryFirstOrDefaultAsync<PaymentLockRow>("""
+                SELECT payment_no, warehouse_id, trader_id, charge_id, payment_type,
+                       payment_amount, allocated_amount, unallocated_amount, is_cancelled
+                FROM payment_transaction
+                WHERE organization_id = @OrgId AND payment_id = @PaymentId
+                FOR UPDATE;
+                """, new { OrgId = orgId, PaymentId = paymentId }, tx, cancellationToken: ct)
+                ?? throw new NotFoundException("Payment not found in your organization.");
+
+            if (pay.IsCancelled) throw new AppException("Payment is already cancelled.");
+
+            if (pay.ChargeId.HasValue && pay.AllocatedAmount > 0)
+            {
+                var charge = await _dbHelper.QueryFirstOrDefaultAsync<ChargeLockRow>("""
+                    SELECT charge_no, warehouse_id, trader_id, total_amount, paid_amount, balance_amount, is_cancelled
+                    FROM storage_charges WHERE organization_id = @OrgId AND charge_id = @ChargeId FOR UPDATE;
+                    """, new { OrgId = orgId, ChargeId = pay.ChargeId.Value }, tx, cancellationToken: ct);
+
+                if (charge is not null)
+                {
+                    var newPaid = Math.Max(0m, Math.Round(charge.PaidAmount - pay.AllocatedAmount, 2));
+                    var newBal = Math.Round(charge.TotalAmount - newPaid, 2);
+                    var status = newPaid == 0 ? "BILLED" : BillingCalculator.ComputeChargeStatusAfterPayment(newBal);
+                    await _dbHelper.ExecuteAsync("""
+                        UPDATE storage_charges
+                        SET paid_amount = @Paid, balance_amount = @Bal, charge_status = @Status, modified_by = @UserId
+                        WHERE organization_id = @OrgId AND charge_id = @ChargeId;
+                        """, new { Paid = newPaid, Bal = newBal, Status = status, UserId = userId, OrgId = orgId, ChargeId = pay.ChargeId.Value }, tx, cancellationToken: ct);
+                }
+            }
+
+            await _dbHelper.ExecuteAsync("""
+                UPDATE payment_transaction
+                SET payment_status = 'CANCELLED', is_cancelled = TRUE,
+                    cancelled_by = @UserId, cancelled_on = NOW(), cancellation_reason = @Reason, modified_by = @UserId
+                WHERE organization_id = @OrgId AND payment_id = @PaymentId;
+                """, new { UserId = userId, Reason = request.Reason.Trim(), OrgId = orgId, PaymentId = paymentId }, tx, cancellationToken: ct);
+
+            // Reverse ledger entry: original CREDIT payment reverses as DEBIT; original DEBIT refund reverses as CREDIT
+            var revEntryType = pay.PaymentType == "REFUND" ? "CREDIT" : "DEBIT";
+            await AdjustTraderBalanceAndLedgerAsync(
+                orgId, pay.WarehouseId, pay.TraderId, "PAYMENT_REVERSAL", paymentId, revEntryType,
+                pay.PaymentAmount, $"Reversal of cancelled payment {pay.PaymentNo}: {request.Reason.Trim()}", userId, tx, ct);
+
+            await WriteBillingAuditAsync(orgId, "PAYMENT", paymentId, "CANCELLED", request.Reason.Trim(), pay.PaymentAmount, userId, tx, ct);
+            return true;
+        }, cancellationToken: ct);
+
+        return await GetPaymentByIdAsync(paymentId, ct);
+    }
+
+    public async Task<PaymentDto> AllocateAdvancePaymentAsync(
+        long paymentId, AllocatePaymentRequestDto request, CancellationToken ct = default)
+    {
+        var orgId = _tenant.OrganizationId;
+        var userId = _tenant.UserId;
+
+        await _dbHelper.ExecuteInTransactionAsync(async (_, tx) =>
+        {
+            var pay = await _dbHelper.QueryFirstOrDefaultAsync<PaymentLockRow>("""
+                SELECT payment_no, warehouse_id, trader_id, charge_id, payment_type,
+                       payment_amount, allocated_amount, unallocated_amount, is_cancelled
+                FROM payment_transaction
+                WHERE organization_id = @OrgId AND payment_id = @PaymentId
+                FOR UPDATE;
+                """, new { OrgId = orgId, PaymentId = paymentId }, tx, cancellationToken: ct)
+                ?? throw new NotFoundException("Payment not found in your organization.");
+
+            if (pay.IsCancelled) throw new AppException("Cannot allocate a cancelled payment.");
+            if (pay.PaymentType == "REFUND") throw new AppException("Cannot allocate a refund payment to a charge bill.");
+            if (request.Amount > pay.UnallocatedAmount)
+                throw new AppException($"Requested amount (₹{request.Amount:0.00}) exceeds unallocated amount (₹{pay.UnallocatedAmount:0.00}).");
+
+            var charge = await _dbHelper.QueryFirstOrDefaultAsync<ChargeLockRow>("""
+                SELECT charge_no, warehouse_id, trader_id, total_amount, paid_amount, balance_amount, is_cancelled
+                FROM storage_charges WHERE organization_id = @OrgId AND charge_id = @ChargeId FOR UPDATE;
+                """, new { OrgId = orgId, request.ChargeId }, tx, cancellationToken: ct)
+                ?? throw new NotFoundException("Charge bill not found.");
+
+            if (charge.IsCancelled) throw new AppException("Cannot allocate to a cancelled charge.");
+            if (charge.TraderId != pay.TraderId) throw new AppException("Charge bill does not belong to the same trader.");
+            BillingCalculator.ValidatePaymentAllocation(request.Amount, charge.BalanceAmount);
+
+            var newChargeBalance = Math.Round(charge.BalanceAmount - request.Amount, 2);
+            await _dbHelper.ExecuteAsync("""
+                UPDATE storage_charges
+                SET paid_amount = paid_amount + @Amt, balance_amount = @Bal, charge_status = @Status, modified_by = @UserId
+                WHERE organization_id = @OrgId AND charge_id = @ChargeId;
+                """, new { Amt = request.Amount, Bal = newChargeBalance, Status = BillingCalculator.ComputeChargeStatusAfterPayment(newChargeBalance), UserId = userId, OrgId = orgId, request.ChargeId }, tx, cancellationToken: ct);
+
+            await _dbHelper.ExecuteAsync("""
+                UPDATE payment_transaction
+                SET charge_id = COALESCE(charge_id, @ChargeId),
+                    allocated_amount = allocated_amount + @Amt,
+                    unallocated_amount = unallocated_amount - @Amt,
+                    modified_by = @UserId
+                WHERE organization_id = @OrgId AND payment_id = @PaymentId;
+                """, new { request.ChargeId, Amt = request.Amount, UserId = userId, OrgId = orgId, PaymentId = paymentId }, tx, cancellationToken: ct);
+
+            await WriteBillingAuditAsync(orgId, "PAYMENT", paymentId, "ALLOCATED",
+                $"Allocated ₹{request.Amount:0.00} from {pay.PaymentNo} to {charge.ChargeNo}", request.Amount, userId, tx, ct);
+            return true;
         }, cancellationToken: ct);
 
         return await GetPaymentByIdAsync(paymentId, ct);
@@ -504,8 +683,9 @@ public sealed class BillingManager : IBillingManager
     {
         const string lotSql = """
             SELECT
-                l.lot_id, l.lot_no, l.warehouse_id, l.trader_id, l.unit_id,
-                l.available_bags, l.available_weight,
+                l.lot_id, l.lot_no, l.warehouse_id, l.trader_id, l.grain_id, l.unit_id,
+                u.base_factor_kg AS unit_factor_kg,
+                l.initial_bags, l.initial_weight, l.available_bags, l.available_weight,
                 ROUND(l.available_weight * (u.base_factor_kg / 100.0), 3) AS quantity_quintals
             FROM lot_master l
             INNER JOIN unit_master u ON u.organization_id = l.organization_id AND u.unit_id = l.unit_id
@@ -524,7 +704,64 @@ public sealed class BillingManager : IBillingManager
         var config = await _dbHelper.QueryFirstOrDefaultAsync<BillingRateConfigDto>(cfgSql, new { OrgId = orgId, ConfigId = configId }, tx, cancellationToken: ct)
             ?? throw new NotFoundException("Selected billing rate configuration not found or inactive.");
 
+        if (config.WarehouseId.HasValue && config.WarehouseId.Value != lot.WarehouseId)
+        {
+            throw new AppException($"Rate configuration '{config.ConfigName}' is scoped to a different warehouse.");
+        }
+        if (config.GrainId.HasValue && config.GrainId.Value != lot.GrainId)
+        {
+            throw new AppException($"Rate configuration '{config.ConfigName}' is scoped to a different grain commodity.");
+        }
+
         return (lot, config);
+    }
+
+    /// <summary>
+    /// Computes the time-weighted average stock held for a lot over [from, to]
+    /// using Stock_Ledger outward/reversal movements so partial/full mid-period releases bill accurately.
+    /// </summary>
+    private async Task<(decimal AvgWeight, int AvgBags)> ComputeTimeWeightedLotBalanceAsync(
+        long orgId, LotBillRow lot, DateOnly from, DateOnly to, IDbTransaction? tx, CancellationToken ct)
+    {
+        if (to < from) return (lot.AvailableWeight, lot.AvailableBags);
+
+        var movements = await _dbHelper.QueryAsync<(DateOnly MoveDate, string SourceType, string MovementType, decimal WeightIn, decimal WeightOut, int BagsIn, int BagsOut)>("""
+            SELECT (movement_date AT TIME ZONE 'Asia/Kolkata')::DATE AS move_date,
+                   source_type, movement_type, weight_in, weight_out, bags_in, bags_out
+            FROM stock_ledger
+            WHERE organization_id = @OrgId
+              AND lot_id = @LotId
+              AND source_type IN ('OUTWARD', 'REVERSAL')
+            ORDER BY movement_date ASC, stock_ledger_id ASC;
+            """, new { OrgId = orgId, lot.LotId }, tx, cancellationToken: ct);
+
+        if (movements.Count == 0)
+        {
+            return (lot.AvailableWeight, lot.AvailableBags);
+        }
+
+        var totalDays = (to.DayNumber - from.DayNumber) + 1;
+        decimal weightDaySum = 0m;
+        decimal bagDaySum = 0m;
+
+        for (var d = from; d <= to; d = d.AddDays(1))
+        {
+            var releasedWeightUpTo = movements
+                .Where(m => m.MoveDate <= d)
+                .Sum(m => m.MovementType == "OUT" ? m.WeightOut : -m.WeightIn);
+            var releasedBagsUpTo = movements
+                .Where(m => m.MoveDate <= d)
+                .Sum(m => m.MovementType == "OUT" ? m.BagsOut : -m.BagsIn);
+
+            var heldW = Math.Max(0m, lot.InitialWeight - releasedWeightUpTo);
+            var heldB = Math.Max(0, lot.InitialBags - releasedBagsUpTo);
+            weightDaySum += heldW;
+            bagDaySum += heldB;
+        }
+
+        var avgW = Math.Round(weightDaySum / totalDays, 3, MidpointRounding.AwayFromZero);
+        var avgB = (int)Math.Round(bagDaySum / totalDays, 0, MidpointRounding.AwayFromZero);
+        return (avgW, avgB);
     }
 
     private async Task<decimal> AdjustTraderBalanceAndLedgerAsync(
@@ -598,7 +835,11 @@ public sealed class BillingManager : IBillingManager
         public string LotNo { get; init; } = string.Empty;
         public long WarehouseId { get; init; }
         public long TraderId { get; init; }
+        public long GrainId { get; init; }
         public long UnitId { get; init; }
+        public decimal UnitFactorKg { get; init; } = 100m;
+        public int InitialBags { get; init; }
+        public decimal InitialWeight { get; init; }
         public int AvailableBags { get; init; }
         public decimal AvailableWeight { get; init; }
         public decimal QuantityQuintals { get; init; }
@@ -612,6 +853,19 @@ public sealed class BillingManager : IBillingManager
         public decimal TotalAmount { get; init; }
         public decimal PaidAmount { get; init; }
         public decimal BalanceAmount { get; init; }
+        public bool IsCancelled { get; init; }
+    }
+
+    private sealed class PaymentLockRow
+    {
+        public string PaymentNo { get; init; } = string.Empty;
+        public long WarehouseId { get; init; }
+        public long TraderId { get; init; }
+        public long? ChargeId { get; init; }
+        public string PaymentType { get; init; } = "RECEIPT";
+        public decimal PaymentAmount { get; init; }
+        public decimal AllocatedAmount { get; init; }
+        public decimal UnallocatedAmount { get; init; }
         public bool IsCancelled { get; init; }
     }
 }

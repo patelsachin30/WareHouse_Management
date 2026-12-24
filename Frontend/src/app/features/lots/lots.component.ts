@@ -208,6 +208,15 @@ export class LotsComponent implements OnInit {
 
   protected removeAllocationRow(idx: number): void {
     this.allocationsArray.removeAt(idx);
+    // Re-index stack lookup map so remaining rows keep their own godown's stacks (M-15)
+    const oldMap = this.allocStacksMap();
+    const nextMap: Record<number, LookupItem[]> = {};
+    Object.keys(oldMap).forEach((k) => {
+      const i = Number(k);
+      if (i < idx) nextMap[i] = oldMap[i];
+      else if (i > idx) nextMap[i - 1] = oldMap[i];
+    });
+    this.allocStacksMap.set(nextMap);
   }
 
   protected onAllocGodownChange(rowIndex: number, godownId: number): void {

@@ -99,6 +99,11 @@ public sealed class StackManager : IStackManager
     {
         var orgId = _tenant.OrganizationId;
         var code = request.StackCode.Trim().ToUpperInvariant();
+        if (request.StackStatus is "FULL" or "PARTIAL")
+        {
+            throw new AppException("A new empty stack cannot be initialized with status FULL or PARTIAL.");
+        }
+        await EnsureHierarchyAndCapacityAsync(orgId, request.WarehouseId, request.GodownId, request.CapacityUnitId, request.MaxWeight, null, ct);
         await EnsureNoDuplicateCodeAsync(orgId, request.GodownId, code, null, ct);
 
         const string sql = """
@@ -148,7 +153,16 @@ public sealed class StackManager : IStackManager
         {
             throw new AppException($"Max weight cannot be less than current weight ({existing.CurrentWeight:0.000}).");
         }
+        if (existing.CurrentWeight > 0 && (request.WarehouseId != existing.WarehouseId || request.GodownId != existing.GodownId || request.CapacityUnitId != existing.CapacityUnitId))
+        {
+            throw new AppException("Cannot change warehouse, godown, or capacity unit while stack holds stock.");
+        }
+        if (existing.CurrentWeight > 0 && request.StackStatus == "EMPTY")
+        {
+            throw new AppException("Cannot mark a stack as EMPTY while it holds stock.");
+        }
 
+        await EnsureHierarchyAndCapacityAsync(orgId, request.WarehouseId, request.GodownId, request.CapacityUnitId, request.MaxWeight, id, ct);
         await EnsureNoDuplicateCodeAsync(orgId, request.GodownId, code, id, ct);
 
         const string sql = """
@@ -189,14 +203,65 @@ public sealed class StackManager : IStackManager
 
     public async Task<StackDto> UpdateStatusAsync(long id, bool isActive, CancellationToken ct = default)
     {
+        var orgId = _tenant.OrganizationId;
+        if (!isActive)
+        {
+            var existing = await GetByIdAsync(id, ct);
+            if (existing.CurrentWeight > 0 || existing.CurrentBags > 0)
+            {
+                throw new AppException($"Cannot deactivate stack '{existing.StackCode}' while it holds {existing.CurrentWeight:0.000} stock.");
+            }
+        }
+
         const string sql = """
             UPDATE stack_master SET is_active = @IsActive, modified_by = @UserId
             WHERE organization_id = @OrgId AND stack_id = @Id;
             """;
         var affected = await _dbHelper.ExecuteAsync(
-            sql, new { IsActive = isActive, UserId = _tenant.UserId, OrgId = _tenant.OrganizationId, Id = id }, cancellationToken: ct);
+            sql, new { IsActive = isActive, UserId = _tenant.UserId, OrgId = orgId, Id = id }, cancellationToken: ct);
         if (affected == 0) throw new NotFoundException("Stack not found in your organization.");
         return await GetByIdAsync(id, ct);
+    }
+
+    private async Task EnsureHierarchyAndCapacityAsync(
+        long orgId, long warehouseId, long godownId, long capacityUnitId, decimal maxWeight, long? excludeStackId, CancellationToken ct)
+    {
+        var godown = await _dbHelper.QueryFirstOrDefaultAsync<(decimal TotalCapacity, decimal GdFactor, bool IsActive)?>(
+            """
+            SELECT g.total_capacity, u.base_factor_kg AS gd_factor, g.is_active
+            FROM godown_master g
+            JOIN unit_master u ON u.organization_id = g.organization_id AND u.unit_id = g.capacity_unit_id
+            WHERE g.organization_id = @OrgId AND g.warehouse_id = @WarehouseId AND g.godown_id = @GodownId;
+            """,
+            new { OrgId = orgId, WarehouseId = warehouseId, GodownId = godownId }, cancellationToken: ct);
+        if (godown is null || !godown.Value.IsActive)
+        {
+            throw new AppException("Selected godown does not belong to the specified warehouse or is inactive.");
+        }
+
+        var unitFactor = await _dbHelper.ExecuteScalarAsync<decimal?>(
+            "SELECT base_factor_kg FROM unit_master WHERE organization_id = @OrgId AND unit_id = @UnitId AND is_active = TRUE;",
+            new { OrgId = orgId, UnitId = capacityUnitId }, cancellationToken: ct)
+            ?? throw new AppException("Selected capacity unit does not exist or is inactive in your organization.");
+
+        var siblingKg = await _dbHelper.ExecuteScalarAsync<decimal>(
+            """
+            SELECT COALESCE(SUM(s.max_weight * u.base_factor_kg), 0)
+            FROM stack_master s
+            JOIN unit_master u ON u.organization_id = s.organization_id AND u.unit_id = s.capacity_unit_id
+            WHERE s.organization_id = @OrgId
+              AND s.godown_id = @GodownId
+              AND s.is_active = TRUE
+              AND (@ExcludeId::BIGINT IS NULL OR s.stack_id <> @ExcludeId);
+            """,
+            new { OrgId = orgId, GodownId = godownId, ExcludeId = excludeStackId }, cancellationToken: ct);
+
+        var totalKg = siblingKg + (maxWeight * unitFactor);
+        var godownMaxKg = godown.Value.TotalCapacity * godown.Value.GdFactor;
+        if (godownMaxKg > 0 && totalKg > godownMaxKg)
+        {
+            throw new AppException("Combined stack capacities cannot exceed the parent godown's total capacity.");
+        }
     }
 
     private async Task EnsureNoDuplicateCodeAsync(long orgId, long godownId, string code, long? excludeId, CancellationToken ct)

@@ -14,13 +14,18 @@ import { AuthService } from '../../core/services/auth.service';
 import { RoleService } from '../../core/services/role.service';
 
 const DEFAULT_MODULES: ReadonlyArray<{ code: string; name: string }> = [
+  { code: 'DASHBOARD', name: 'Dashboard' },
   { code: 'MASTERS', name: 'Masters Management' },
   { code: 'INWARD', name: 'Inward & Weighment' },
   { code: 'QUALITY', name: 'Quality Inspection' },
   { code: 'LOTS', name: 'Lots & Allocation' },
   { code: 'RECEIPTS', name: 'Warehouse Receipts' },
   { code: 'OUTWARD', name: 'Outward & Release' },
-  { code: 'BILLING', name: 'Charges & Payments' }
+  { code: 'STOCK', name: 'Stock & Ledger' },
+  { code: 'BILLING', name: 'Charges & Payments' },
+  { code: 'REPORTS', name: 'Reports Center' },
+  { code: 'USERS', name: 'User Management' },
+  { code: 'ROLES', name: 'Roles & Permissions' }
 ];
 
 @Component({
@@ -148,6 +153,9 @@ export class RolesComponent implements OnInit {
       next: () => {
         this.isSaving.set(false);
         this.successMessage.set(`Permissions saved for ${role.roleName}.`);
+        if (this.authService.currentUser()?.roleId === role.roleId) {
+          this.authService.refreshProfile().subscribe({ error: () => undefined });
+        }
       },
       error: (err: HttpErrorResponse) => {
         this.isSaving.set(false);

@@ -252,3 +252,51 @@ public sealed class AvailableLotAllocationDto
     public int AvailableBags { get; init; }
     public decimal AvailableWeight { get; init; }
 }
+
+// =============================================================================
+// STACK TRANSFER DTOs (Business Rule 9: Zero Net Warehouse Stock Change)
+// =============================================================================
+public sealed class CreateStackTransferRequestDto
+{
+    public DateOnly TransferDate { get; init; } = DateOnly.FromDateTime(DateTime.UtcNow);
+
+    [Range(1, long.MaxValue)]
+    public long FromAllocationId { get; init; }
+
+    [Range(1, long.MaxValue)]
+    public long ToGodownId { get; init; }
+
+    [Range(1, long.MaxValue)]
+    public long ToStackId { get; init; }
+
+    [Range(0, 1000000)]
+    public int TransferBags { get; init; }
+
+    [Range(0.001, 1000000)]
+    public decimal TransferWeight { get; init; }
+
+    [Required, MinLength(5), MaxLength(500)]
+    public string Reason { get; init; } = string.Empty;
+}
+
+public sealed class StackTransferDto
+{
+    public long TransferId { get; init; }
+    public string TransferNo { get; init; } = string.Empty;
+    public DateOnly TransferDate { get; init; }
+    public string WarehouseName { get; init; } = string.Empty;
+    public string TraderName { get; init; } = string.Empty;
+    public string GrainName { get; init; } = string.Empty;
+    public string LotNo { get; init; } = string.Empty;
+    public string FromGodownName { get; init; } = string.Empty;
+    public string FromStackCode { get; init; } = string.Empty;
+    public string ToGodownName { get; init; } = string.Empty;
+    public string ToStackCode { get; init; } = string.Empty;
+    public int TransferBags { get; init; }
+    public decimal TransferWeight { get; init; }
+    public string UnitCode { get; init; } = string.Empty;
+    public string Reason { get; init; } = string.Empty;
+    public string TransferStatus { get; init; } = "COMPLETED";
+    public string? CreatedByName { get; init; }
+    public DateTimeOffset CreatedOn { get; init; }
+}

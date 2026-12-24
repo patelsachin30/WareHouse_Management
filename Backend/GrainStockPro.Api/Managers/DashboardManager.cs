@@ -51,7 +51,7 @@ public sealed class DashboardManager : IDashboardManager
                     INNER JOIN unit_master um
                         ON um.organization_id = i.organization_id AND um.unit_id = i.unit_id
                     WHERE i.organization_id = @OrganizationId
-                      AND i.inward_date = CURRENT_DATE
+                      AND i.inward_date = (NOW() AT TIME ZONE 'Asia/Kolkata')::DATE
                       AND i.is_cancelled = FALSE
                 ), 0.000) AS todays_inward_quintals,
 
@@ -61,7 +61,7 @@ public sealed class DashboardManager : IDashboardManager
                     INNER JOIN unit_master um
                         ON um.organization_id = o.organization_id AND um.unit_id = o.unit_id
                     WHERE o.organization_id = @OrganizationId
-                      AND o.outward_date = CURRENT_DATE
+                      AND o.outward_date = (NOW() AT TIME ZONE 'Asia/Kolkata')::DATE
                       AND o.is_cancelled = FALSE
                 ), 0.000) AS todays_outward_quintals,
 
@@ -129,8 +129,8 @@ public sealed class DashboardManager : IDashboardManager
         const string monthlyFlowSql = """
             WITH months AS (
                 SELECT generate_series(
-                    DATE_TRUNC('month', CURRENT_DATE) - INTERVAL '5 months',
-                    DATE_TRUNC('month', CURRENT_DATE),
+                    DATE_TRUNC('month', (NOW() AT TIME ZONE 'Asia/Kolkata')::DATE) - INTERVAL '5 months',
+                    DATE_TRUNC('month', (NOW() AT TIME ZONE 'Asia/Kolkata')::DATE),
                     INTERVAL '1 month'
                 )::DATE AS month_start
             ),
@@ -143,7 +143,7 @@ public sealed class DashboardManager : IDashboardManager
                     ON um.organization_id = i.organization_id AND um.unit_id = i.unit_id
                 WHERE i.organization_id = @OrganizationId
                   AND i.is_cancelled = FALSE
-                  AND i.inward_date >= (DATE_TRUNC('month', CURRENT_DATE) - INTERVAL '5 months')::DATE
+                  AND i.inward_date >= (DATE_TRUNC('month', (NOW() AT TIME ZONE 'Asia/Kolkata')::DATE) - INTERVAL '5 months')::DATE
                 GROUP BY 1
             ),
             outward_agg AS (
@@ -155,7 +155,7 @@ public sealed class DashboardManager : IDashboardManager
                     ON um.organization_id = o.organization_id AND um.unit_id = o.unit_id
                 WHERE o.organization_id = @OrganizationId
                   AND o.is_cancelled = FALSE
-                  AND o.outward_date >= (DATE_TRUNC('month', CURRENT_DATE) - INTERVAL '5 months')::DATE
+                  AND o.outward_date >= (DATE_TRUNC('month', (NOW() AT TIME ZONE 'Asia/Kolkata')::DATE) - INTERVAL '5 months')::DATE
                 GROUP BY 1
             )
             SELECT

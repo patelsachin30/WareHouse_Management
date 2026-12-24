@@ -117,7 +117,20 @@ public static class BillingCalculator
         }
 
         var taxableAmount = Math.Round(baseAmount - discountAmount, 2);
-        var totalTaxPct = (cgstPct ?? config.DefaultCgstPct) + (sgstPct ?? config.DefaultSgstPct) + (igstPct ?? config.DefaultIgstPct);
+        var effCgst = cgstPct ?? config.DefaultCgstPct;
+        var effSgst = sgstPct ?? config.DefaultSgstPct;
+        var effIgst = igstPct ?? config.DefaultIgstPct;
+
+        if (effCgst < 0 || effCgst > 100 || effSgst < 0 || effSgst > 100 || effIgst < 0 || effIgst > 100)
+        {
+            throw new AppException("GST percentages (CGST/SGST/IGST) must be between 0% and 100%.");
+        }
+        if (effIgst > 0 && (effCgst > 0 || effSgst > 0))
+        {
+            throw new AppException("Cannot combine IGST with CGST/SGST on the same charge bill.");
+        }
+
+        var totalTaxPct = effCgst + effSgst + effIgst;
         var taxAmount = Math.Round(taxableAmount * (totalTaxPct / 100m), 2, MidpointRounding.AwayFromZero);
         var totalAmount = Math.Round(taxableAmount + taxAmount, 2);
 

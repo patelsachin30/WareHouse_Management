@@ -444,27 +444,32 @@ public sealed class InwardManager : IInwardManager
         var orgId = _tenant.OrganizationId;
         var userId = _tenant.UserId;
 
-        const string sql = """
-            SELECT inward_status, actual_net_weight, is_cancelled
-            FROM inward_transaction
-            WHERE organization_id = @OrgId AND inward_id = @InwardId;
-            """;
+        await _dbHelper.ExecuteInTransactionAsync(async (_, tx) =>
+        {
+            const string sql = """
+                SELECT inward_status, actual_net_weight, is_cancelled
+                FROM inward_transaction
+                WHERE organization_id = @OrgId AND inward_id = @InwardId
+                FOR UPDATE;
+                """;
 
-        var row = await _dbHelper.QueryFirstOrDefaultAsync<(string Status, decimal NetWeight, bool IsCancelled)?>(
-            sql, new { OrgId = orgId, InwardId = inwardId }, cancellationToken: ct)
-            ?? throw new NotFoundException("Inward entry not found in your organization.");
+            var row = await _dbHelper.QueryFirstOrDefaultAsync<(string Status, decimal NetWeight, bool IsCancelled)?>(
+                sql, new { OrgId = orgId, InwardId = inwardId }, tx, cancellationToken: ct)
+                ?? throw new NotFoundException("Inward entry not found in your organization.");
 
-        if (row.IsCancelled) throw new AppException("Cannot submit a cancelled inward entry.");
-        if (row.Status != "DRAFT") throw new AppException("Inward entry is already submitted.");
-        if (row.NetWeight <= 0) throw new AppException("Net weight must be greater than zero before submitting.");
+            if (row.IsCancelled) throw new AppException("Cannot submit a cancelled inward entry.");
+            if (row.Status != "DRAFT") throw new AppException("Inward entry is already submitted.");
+            if (row.NetWeight <= 0) throw new AppException("Net weight must be greater than zero before submitting.");
 
-        await _dbHelper.ExecuteAsync("""
-            UPDATE inward_transaction
-            SET inward_status = 'WEIGHED',
-                approval_status = 'PENDING',
-                modified_by = @UserId
-            WHERE organization_id = @OrgId AND inward_id = @InwardId;
-            """, new { UserId = userId, OrgId = orgId, InwardId = inwardId }, cancellationToken: ct);
+            await _dbHelper.ExecuteAsync("""
+                UPDATE inward_transaction
+                SET inward_status = 'WEIGHED',
+                    approval_status = 'PENDING',
+                    modified_by = @UserId
+                WHERE organization_id = @OrgId AND inward_id = @InwardId;
+                """, new { UserId = userId, OrgId = orgId, InwardId = inwardId }, tx, cancellationToken: ct);
+            return true;
+        }, cancellationToken: ct);
 
         return await GetByIdAsync(inwardId, ct);
     }
@@ -479,16 +484,32 @@ public sealed class InwardManager : IInwardManager
         var newId = await _dbHelper.ExecuteInTransactionAsync(async (_, tx) =>
         {
             const string fetchSql = """
-                SELECT inward_no, unit_id, is_cancelled
+                SELECT inward_no, unit_id, inward_status, is_cancelled
                 FROM inward_transaction
                 WHERE organization_id = @OrgId AND inward_id = @InwardId
                 FOR UPDATE;
                 """;
-            var header = await _dbHelper.QueryFirstOrDefaultAsync<(string InwardNo, long UnitId, bool IsCancelled)?>(
+            var header = await _dbHelper.QueryFirstOrDefaultAsync<(string InwardNo, long UnitId, string InwardStatus, bool IsCancelled)?>(
                 fetchSql, new { OrgId = orgId, InwardId = inwardId }, tx, cancellationToken: ct)
                 ?? throw new NotFoundException("Inward entry not found in your organization.");
 
             if (header.IsCancelled) throw new AppException("Cannot add weighment to a cancelled inward entry.");
+            if (header.InwardStatus is "LOT_CREATED" or "COMPLETED")
+            {
+                throw new AppException("Cannot modify weighments after lots have been completely created for this inward.");
+            }
+
+            if (request.WeighmentStage is "NET_FINAL" or "REWEIGH")
+            {
+                var lottedWeight = await _dbHelper.ExecuteScalarAsync<decimal>(
+                    "SELECT COALESCE(SUM(initial_weight), 0) FROM lot_master WHERE organization_id = @OrgId AND inward_id = @InwardId AND is_cancelled = FALSE;",
+                    new { OrgId = orgId, InwardId = inwardId }, tx, cancellationToken: ct);
+                var newNet = CalculateNetWeight(request);
+                if (newNet < lottedWeight)
+                {
+                    throw new AppException($"Reweigh net weight ({newNet:0.000}) cannot be less than already-lotted weight ({lottedWeight:0.000}).");
+                }
+            }
 
             var nextSeq = await _dbHelper.ExecuteScalarAsync<int>(
                 "SELECT COALESCE(COUNT(*), 0)::INT + 1 FROM inward_weighment WHERE organization_id = @OrgId AND inward_id = @InwardId;",
@@ -537,6 +558,14 @@ public sealed class InwardManager : IInwardManager
 
         await _dbHelper.ExecuteInTransactionAsync(async (_, tx) =>
         {
+            var exists = await _dbHelper.ExecuteScalarAsync<long?>(
+                "SELECT inward_id FROM inward_transaction WHERE organization_id = @OrgId AND inward_id = @InwardId FOR UPDATE;",
+                new { OrgId = orgId, InwardId = inwardId }, tx, cancellationToken: ct);
+            if (exists is null)
+            {
+                throw new NotFoundException("Inward entry not found in your organization.");
+            }
+
             var lotCount = await _dbHelper.ExecuteScalarAsync<int>(
                 "SELECT COUNT(*)::INT FROM lot_master WHERE organization_id = @OrgId AND inward_id = @InwardId AND is_cancelled = FALSE;",
                 new { OrgId = orgId, InwardId = inwardId }, tx, cancellationToken: ct);

@@ -61,14 +61,20 @@ public static class SimpleXlsxExporter
             {
                 var cellRef = $"{ColumnLetter(c)}{rowNum}";
                 var val = row[c] ?? string.Empty;
-                var isPlainNumber = val.Length <= 15 && !val.Contains('-') && !val.Contains('+') &&
-                    (!val.StartsWith('0') || val == "0" || val.StartsWith("0."));
-                if (isPlainNumber && decimal.TryParse(val, NumberStyles.Number, CultureInfo.InvariantCulture, out var num))
+                var stripped = val.StartsWith('-') ? val[1..] : val;
+                var isPlainNumber = val.Length <= 16 && val.Length > 0 &&
+                    !val.Contains('+') && !stripped.Contains('-') &&
+                    (!stripped.StartsWith('0') || stripped == "0" || stripped.StartsWith("0."));
+                if (isPlainNumber && decimal.TryParse(val, NumberStyles.AllowLeadingSign | NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out var num))
                 {
                     sb.Append($"""<c r="{cellRef}"><v>{num.ToString(CultureInfo.InvariantCulture)}</v></c>""");
                     continue;
                 }
-                sb.Append($"""<c r="{cellRef}" t="inlineStr"><is><t>{Escape(val)}</t></is></c>""");
+                // Defense-in-depth: neutralize potential formula injection if re-exported to CSV
+                var safeVal = val.Length > 0 && (val[0] is '=' or '+' or '-' or '@' or '\t' or '\r')
+                    ? "'" + val
+                    : val;
+                sb.Append($"""<c r="{cellRef}" t="inlineStr"><is><t>{Escape(safeVal)}</t></is></c>""");
             }
             sb.Append("</row>");
             rowNum++;

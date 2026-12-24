@@ -277,19 +277,26 @@ public sealed class WarehouseReceiptManager : IWarehouseReceiptManager
         var userId = _tenant.UserId;
 
         ReceiptValidationRules.ValidateNoDuplicateLots(request.Lots.Select(l => l.LotId).ToList());
+        if (request.ValidUntil.HasValue && request.ValidUntil.Value < request.ReceiptDate)
+        {
+            throw new AppException("Receipt validity date cannot be earlier than the receipt date.");
+        }
 
         var receiptId = await _dbHelper.ExecuteInTransactionAsync(async (_, tx) =>
         {
             var lockedLots = new List<(LotReceiptRow Lot, CreateReceiptLotItemDto Req)>();
 
-            foreach (var item in request.Lots)
+            // Sort by LotId to prevent cross-request deadlocks on multi-lot receipts (M-6)
+            foreach (var item in request.Lots.OrderBy(l => l.LotId))
             {
                 const string lotSql = """
-                    SELECT lot_id, lot_no, warehouse_id, trader_id, grain_id, unit_id, grade_code,
-                           available_bags, available_weight, monthly_storage_rate, declared_rate_per_unit, is_cancelled
-                    FROM lot_master
-                    WHERE organization_id = @OrgId AND lot_id = @LotId
-                    FOR UPDATE;
+                    SELECT l.lot_id, l.lot_no, l.warehouse_id, l.trader_id, l.grain_id, l.unit_id, u.unit_code, l.grade_code,
+                           l.available_bags, l.available_weight, l.monthly_storage_rate, l.declared_rate_per_unit,
+                           l.lot_status, l.is_cancelled
+                    FROM lot_master l
+                    JOIN unit_master u ON u.organization_id = l.organization_id AND u.unit_id = l.unit_id
+                    WHERE l.organization_id = @OrgId AND l.lot_id = @LotId
+                    FOR UPDATE OF l;
                     """;
 
                 var lot = await _dbHelper.QueryFirstOrDefaultAsync<LotReceiptRow>(
@@ -297,6 +304,8 @@ public sealed class WarehouseReceiptManager : IWarehouseReceiptManager
                     ?? throw new NotFoundException($"Lot ID {item.LotId} not found in your organization.");
 
                 if (lot.IsCancelled) throw new AppException($"Lot '{lot.LotNo}' is cancelled and cannot be included in a receipt.");
+                if (string.Equals(lot.LotStatus, "ON_HOLD", StringComparison.OrdinalIgnoreCase))
+                    throw new AppException($"Lot '{lot.LotNo}' is currently ON_HOLD and cannot be included in a receipt.");
 
                 ReceiptValidationRules.ValidateLotQuantityMatchesReceipt(
                     lot.LotNo, lot.AvailableWeight, lot.AvailableBags, item.ExpectedWeight, item.ExpectedBags);
@@ -409,7 +418,7 @@ public sealed class WarehouseReceiptManager : IWarehouseReceiptManager
             }
 
             await WriteAuditAsync(orgId, newReceiptId, "ISSUED", null, "ISSUED",
-                $"Issued with {totalLots} lot(s), {totalBags} bags, {totalWeight:0.000} {first.UnitId}", userId, tx, ct);
+                $"Issued with {totalLots} lot(s), {totalBags} bags, {totalWeight:0.000} {first.UnitCode}", userId, tx, ct);
 
             return newReceiptId;
         }, cancellationToken: ct);
@@ -421,6 +430,12 @@ public sealed class WarehouseReceiptManager : IWarehouseReceiptManager
         long receiptId, bool isReprint, CancellationToken ct = default)
     {
         var receipt = await GetByIdAsync(receiptId, ct);
+        if (isReprint)
+        {
+            await _dbHelper.ExecuteAsync(
+                "UPDATE warehouse_receipt SET reprint_count = reprint_count + 1, modified_by = @UserId WHERE organization_id = @OrgId AND receipt_id = @ReceiptId;",
+                new { UserId = _tenant.UserId, OrgId = receipt.OrganizationId, ReceiptId = receiptId }, cancellationToken: ct);
+        }
         var pdfBytes = WarehouseReceiptPdfGenerator.Generate(receipt, isReprint);
 
         await WriteAuditStandaloneAsync(
@@ -443,6 +458,10 @@ public sealed class WarehouseReceiptManager : IWarehouseReceiptManager
         await _dbHelper.ExecuteInTransactionAsync(async (_, tx) =>
         {
             var row = await LockReceiptForCancellationAsync(orgId, receiptId, tx, ct);
+            if (row.ApprovalStatus == "PENDING")
+            {
+                throw new ConflictException("A cancellation request is already pending admin approval for this receipt.");
+            }
             ReceiptValidationRules.ValidateReceiptCancellationEligible(
                 row.IsCancelled, row.ReceiptStatus, row.PledgeStatus, row.ReleasedWeight);
 
@@ -476,6 +495,10 @@ public sealed class WarehouseReceiptManager : IWarehouseReceiptManager
         await _dbHelper.ExecuteInTransactionAsync(async (_, tx) =>
         {
             var row = await LockReceiptForCancellationAsync(orgId, receiptId, tx, ct);
+            if (row.ApprovalStatus != "PENDING")
+            {
+                throw new AppException("Only a receipt with a PENDING cancellation request can be approved for cancellation.");
+            }
             ReceiptValidationRules.ValidateReceiptCancellationEligible(
                 row.IsCancelled, row.ReceiptStatus, row.PledgeStatus, row.ReleasedWeight);
 
@@ -529,6 +552,10 @@ public sealed class WarehouseReceiptManager : IWarehouseReceiptManager
         {
             var row = await LockReceiptForCancellationAsync(orgId, receiptId, tx, ct);
             if (row.IsCancelled) throw new AppException("Receipt is already cancelled.");
+            if (row.ApprovalStatus != "PENDING")
+            {
+                throw new AppException("Only a receipt with a PENDING cancellation request can be rejected.");
+            }
 
             await _dbHelper.ExecuteAsync("""
                 UPDATE warehouse_receipt
@@ -556,7 +583,7 @@ public sealed class WarehouseReceiptManager : IWarehouseReceiptManager
     {
         const string sql = """
             SELECT
-                wr.receipt_status, wr.pledge_status, wr.is_cancelled, wr.cancellation_reason,
+                wr.receipt_status, wr.approval_status, wr.pledge_status, wr.is_cancelled, wr.cancellation_reason,
                 COALESCE((SELECT SUM(released_weight) FROM receipt_detail rd
                           WHERE rd.organization_id = wr.organization_id AND rd.receipt_id = wr.receipt_id), 0.000) AS released_weight
             FROM warehouse_receipt wr
@@ -619,17 +646,20 @@ public sealed class WarehouseReceiptManager : IWarehouseReceiptManager
         public long TraderId { get; init; }
         public long GrainId { get; init; }
         public long UnitId { get; init; }
+        public string UnitCode { get; init; } = string.Empty;
         public string GradeCode { get; init; } = string.Empty;
         public int AvailableBags { get; init; }
         public decimal AvailableWeight { get; init; }
         public decimal MonthlyStorageRate { get; init; }
         public decimal DeclaredRatePerUnit { get; init; }
+        public string LotStatus { get; init; } = string.Empty;
         public bool IsCancelled { get; init; }
     }
 
     private sealed class ReceiptCancelRow
     {
         public string ReceiptStatus { get; init; } = string.Empty;
+        public string ApprovalStatus { get; init; } = string.Empty;
         public string PledgeStatus { get; init; } = string.Empty;
         public bool IsCancelled { get; init; }
         public string? CancellationReason { get; init; }

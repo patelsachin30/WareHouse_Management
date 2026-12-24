@@ -13,6 +13,8 @@ public interface IBillingManager
     Task<StorageChargeDto> CancelChargeAsync(long chargeId, CancelBillingItemRequestDto request, CancellationToken ct = default);
     Task<PagedResult<PaymentDto>> GetPaymentsAsync(long? traderId, int page, int pageSize, CancellationToken ct = default);
     Task<PaymentDto> RecordPaymentAsync(RecordPaymentRequestDto request, CancellationToken ct = default);
+    Task<PaymentDto> CancelPaymentAsync(long paymentId, CancelBillingItemRequestDto request, CancellationToken ct = default);
+    Task<PaymentDto> AllocateAdvancePaymentAsync(long paymentId, AllocatePaymentRequestDto request, CancellationToken ct = default);
     Task<(byte[] PdfBytes, string FileName)> GeneratePaymentReceiptPdfAsync(long paymentId, CancellationToken ct = default);
     Task<PagedResult<TraderLedgerEntryDto>> GetTraderLedgerAsync(long? traderId, int page, int pageSize, CancellationToken ct = default);
     Task<IReadOnlyList<TraderOutstandingSummaryDto>> GetOutstandingSummaryAsync(CancellationToken ct = default);

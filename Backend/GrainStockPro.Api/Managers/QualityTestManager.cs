@@ -109,6 +109,17 @@ public sealed class QualityTestManager : IQualityTestManager
 
     public async Task<QualityTestDto> CreateAsync(SaveQualityTestRequestDto request, CancellationToken ct = default)
     {
+        var totalDefectPct = request.MoisturePct + request.ForeignMatterPct + request.DamagedGrainPct +
+                             request.BrokenGrainPct + request.WeevilledGrainPct + request.ShrivelledPct;
+        if (totalDefectPct > 100m)
+        {
+            throw new AppException($"Total defect & moisture percentages ({totalDefectPct:0.00}%) cannot exceed 100%.");
+        }
+        if (request.TestResult == "PASS" && request.LiveInfestation)
+        {
+            throw new AppException("A grain sample with live infestation cannot be marked PASS. Mark CONDITIONAL_PASS or FAIL.");
+        }
+
         var orgId = _tenant.OrganizationId;
         var userId = _tenant.UserId;
 

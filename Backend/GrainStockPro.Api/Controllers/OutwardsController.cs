@@ -29,6 +29,7 @@ public sealed class OutwardsController : ControllerBase
         => Ok(ApiResponse<OutwardDto>.Ok(await _manager.GetByIdAsync(outwardId, ct)));
 
     [HttpPost]
+    [RequirePermission("OUTWARD", PermissionAction.Create)]
     public async Task<ActionResult<ApiResponse<OutwardDto>>> Create(
         [FromBody] CreateOutwardRequestDto request, CancellationToken ct = default)
     {
@@ -38,6 +39,7 @@ public sealed class OutwardsController : ControllerBase
     }
 
     [HttpPost("{outwardId:long}/approve")]
+    [RequirePermission("OUTWARD", PermissionAction.Approve)]
     public async Task<ActionResult<ApiResponse<OutwardDto>>> Approve(long outwardId, CancellationToken ct = default)
     {
         var result = await _manager.ApproveAsync(outwardId, ct);
@@ -45,6 +47,7 @@ public sealed class OutwardsController : ControllerBase
     }
 
     [HttpPost("{outwardId:long}/gate-pass")]
+    [RequirePermission("OUTWARD", PermissionAction.Create)]
     public async Task<ActionResult<ApiResponse<GatePassDto>>> GenerateGatePass(
         long outwardId, [FromBody] GenerateGatePassRequestDto request, CancellationToken ct = default)
     {
@@ -54,6 +57,7 @@ public sealed class OutwardsController : ControllerBase
     }
 
     [HttpPost("{outwardId:long}/cancel")]
+    [RequirePermission("OUTWARD", PermissionAction.Cancel)]
     public async Task<ActionResult<ApiResponse<OutwardDto>>> Cancel(
         long outwardId, [FromBody] CancelOutwardRequestDto request, CancellationToken ct = default)
     {

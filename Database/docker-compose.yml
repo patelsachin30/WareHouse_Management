@@ -16,6 +16,10 @@ services:
       - ./Scripts/003_transaction_tables.sql:/docker-entrypoint-initdb.d/003_transaction_tables.sql:ro
       - ./Scripts/004_indexes_and_triggers.sql:/docker-entrypoint-initdb.d/004_indexes_and_triggers.sql:ro
       - ./Scripts/005_seed_dev_data.sql:/docker-entrypoint-initdb.d/005_seed_dev_data.sql:ro
+      - ./Scripts/006_quality_inspector_name.sql:/docker-entrypoint-initdb.d/006_quality_inspector_name.sql:ro
+      - ./Scripts/007_receipt_audit_history.sql:/docker-entrypoint-initdb.d/007_receipt_audit_history.sql:ro
+      - ./Scripts/008_billing_rate_config.sql:/docker-entrypoint-initdb.d/008_billing_rate_config.sql:ro
+      - ./Scripts/009_audit_hardening_and_transfers.sql:/docker-entrypoint-initdb.d/009_audit_hardening_and_transfers.sql:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U postgres -d grainstock_pro_dev"]
       interval: 5s

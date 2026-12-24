@@ -5,6 +5,7 @@ import { FormBuilder, FormsModule, ReactiveFormsModule, Validators } from '@angu
 import { MatButtonModule } from '@angular/material/button';
 import { MatCardModule } from '@angular/material/card';
 import { MatCheckboxModule } from '@angular/material/checkbox';
+import { MatDialog } from '@angular/material/dialog';
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatIconModule } from '@angular/material/icon';
 import { MatInputModule } from '@angular/material/input';
@@ -17,6 +18,7 @@ import { EligibleLotForReceipt, WarehouseReceiptDto } from '../../core/models/re
 import { AuthService } from '../../core/services/auth.service';
 import { MasterService } from '../../core/services/master.service';
 import { ReceiptService } from '../../core/services/receipt.service';
+import { ReasonDialogComponent } from '../../shared/components/reason-dialog/reason-dialog.component';
 
 @Component({
   selector: 'app-receipts',
@@ -32,6 +34,7 @@ import { ReceiptService } from '../../core/services/receipt.service';
 export class ReceiptsComponent implements OnInit {
   private readonly fb = inject(FormBuilder);
   private readonly receiptService = inject(ReceiptService);
+  private readonly dialog = inject(MatDialog);
   private readonly masterService = inject(MasterService);
   protected readonly authService = inject(AuthService);
 
@@ -183,7 +186,13 @@ export class ReceiptsComponent implements OnInit {
         const url = URL.createObjectURL(blob);
         if (mode === 'print') {
           const win = window.open(url, '_blank');
-          win?.addEventListener('load', () => win.print());
+          if (!win) {
+            this.errorMessage.set('Popup blocked. Please allow popups to print the receipt PDF.');
+            URL.revokeObjectURL(url);
+            return;
+          }
+          win.addEventListener('load', () => win.print());
+          setTimeout(() => URL.revokeObjectURL(url), 60_000);
         } else {
           const a = document.createElement('a');
           a.href = url;
@@ -193,33 +202,75 @@ export class ReceiptsComponent implements OnInit {
         }
         this.successMessage.set(`${row.receiptNo} PDF ${mode === 'print' ? 'opened for printing' : 'downloaded'}.`);
       },
-      error: (err: HttpErrorResponse) => this.errorMessage.set(err.error?.message || 'Unable to generate PDF.')
+      error: (err: HttpErrorResponse) => this.extractBlobError(err, 'Unable to generate PDF.')
     });
   }
 
   protected requestCancel(row: WarehouseReceiptDto): void {
-    const reason = window.prompt(`Reason for cancelling ${row.receiptNo} (min 5 chars):`);
-    if (!reason || reason.trim().length < 5) return;
-    this.receiptService.requestCancellation(row.receiptId, reason.trim()).subscribe({
-      next: (res) => { this.successMessage.set(res.message); this.loadReceipts(); },
-      error: (err: HttpErrorResponse) => this.errorMessage.set(err.error?.message || 'Failed to request cancellation.')
+    this.dialog.open(ReasonDialogComponent, {
+      data: {
+        title: `Request Cancellation — ${row.receiptNo}`,
+        label: 'Cancellation Reason',
+        placeholder: 'Explain why this receipt should be cancelled...',
+        confirmText: 'Submit Request',
+        minLength: 5,
+        required: true
+      }
+    }).afterClosed().subscribe((reason: string | null) => {
+      if (!reason) return;
+      this.receiptService.requestCancellation(row.receiptId, reason).subscribe({
+        next: (res) => { this.successMessage.set(res.message); this.loadReceipts(); },
+        error: (err: HttpErrorResponse) => this.errorMessage.set(err.error?.message || 'Failed to request cancellation.')
+      });
     });
   }
 
   protected approveCancel(row: WarehouseReceiptDto): void {
-    const remarks = window.prompt(`Approval remarks for cancelling ${row.receiptNo}:`) ?? 'Approved';
-    this.receiptService.approveCancellation(row.receiptId, remarks).subscribe({
-      next: (res) => { this.successMessage.set(res.message); this.loadReceipts(); this.panelMode.set('closed'); },
-      error: (err: HttpErrorResponse) => this.errorMessage.set(err.error?.message || 'Failed to approve cancellation.')
+    this.dialog.open(ReasonDialogComponent, {
+      data: {
+        title: `Approve Cancellation — ${row.receiptNo}`,
+        message: 'This will permanently cancel the warehouse receipt.',
+        label: 'Approval Remarks',
+        defaultValue: 'Approved',
+        confirmText: 'Approve Cancellation',
+        required: false
+      }
+    }).afterClosed().subscribe((remarks: string | null) => {
+      if (remarks === null || remarks === undefined) return;
+      this.receiptService.approveCancellation(row.receiptId, remarks || 'Approved').subscribe({
+        next: (res) => { this.successMessage.set(res.message); this.loadReceipts(); this.panelMode.set('closed'); },
+        error: (err: HttpErrorResponse) => this.errorMessage.set(err.error?.message || 'Failed to approve cancellation.')
+      });
     });
   }
 
   protected rejectCancel(row: WarehouseReceiptDto): void {
-    const remarks = window.prompt(`Rejection remarks for ${row.receiptNo}:`) ?? 'Rejected';
-    this.receiptService.rejectCancellation(row.receiptId, remarks).subscribe({
-      next: (res) => { this.successMessage.set(res.message); this.loadReceipts(); },
-      error: (err: HttpErrorResponse) => this.errorMessage.set(err.error?.message || 'Failed to reject cancellation.')
+    this.dialog.open(ReasonDialogComponent, {
+      data: {
+        title: `Reject Cancellation — ${row.receiptNo}`,
+        label: 'Rejection Remarks',
+        defaultValue: 'Rejected',
+        confirmText: 'Reject Request',
+        required: false
+      }
+    }).afterClosed().subscribe((remarks: string | null) => {
+      if (remarks === null || remarks === undefined) return;
+      this.receiptService.rejectCancellation(row.receiptId, remarks || 'Rejected').subscribe({
+        next: (res) => { this.successMessage.set(res.message); this.loadReceipts(); },
+        error: (err: HttpErrorResponse) => this.errorMessage.set(err.error?.message || 'Failed to reject cancellation.')
+      });
     });
+  }
+
+  private extractBlobError(err: HttpErrorResponse, fallback: string): void {
+    if (err.error instanceof Blob) {
+      err.error.text().then((txt) => {
+        try { this.errorMessage.set((JSON.parse(txt) as { message?: string }).message || fallback); }
+        catch { this.errorMessage.set(fallback); }
+      }).catch(() => this.errorMessage.set(fallback));
+      return;
+    }
+    this.errorMessage.set(err.error?.message || fallback);
   }
 
   private clearAlerts(): void { this.errorMessage.set(null); this.successMessage.set(null); }

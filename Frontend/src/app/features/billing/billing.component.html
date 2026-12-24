@@ -134,7 +134,7 @@
             <ng-container matColumnDef="trader"><th mat-header-cell *matHeaderCellDef>Trader</th><td mat-cell *matCellDef="let r"><strong>{{ r.traderName }}</strong><div class="sub">{{ r.chargeNo || 'On-Account / Advance' }}</div></td></ng-container>
             <ng-container matColumnDef="mode"><th mat-header-cell *matHeaderCellDef>Mode / Ref</th><td mat-cell *matCellDef="let r">{{ r.paymentMode }}<div class="sub">{{ r.referenceNo || '—' }}</div></td></ng-container>
             <ng-container matColumnDef="amount"><th mat-header-cell *matHeaderCellDef>Amount</th><td mat-cell *matCellDef="let r"><strong>₹{{ r.paymentAmount | number:'1.2-2' }}</strong></td></ng-container>
-            <ng-container matColumnDef="status"><th mat-header-cell *matHeaderCellDef>Status</th><td mat-cell *matCellDef="let r"><span class="status-badge active">{{ r.paymentStatus }}</span></td></ng-container>
+            <ng-container matColumnDef="status"><th mat-header-cell *matHeaderCellDef>Status</th><td mat-cell *matCellDef="let r"><span class="status-badge" [class.active]="!r.isCancelled && r.paymentStatus === 'CLEARED'" [class.inactive]="r.isCancelled || r.paymentStatus === 'CANCELLED' || r.paymentStatus === 'BOUNCED'" [class.warn]="!r.isCancelled && r.paymentStatus === 'PENDING'">{{ r.paymentStatus }}</span></td></ng-container>
             <ng-container matColumnDef="actions"><th mat-header-cell *matHeaderCellDef>Receipt</th><td mat-cell *matCellDef="let r"><button mat-icon-button (click)="downloadPaymentPdf(r)" title="Download Payment Receipt PDF"><mat-icon>picture_as_pdf</mat-icon></button></td></ng-container>
             <tr mat-header-row *matHeaderRowDef="paymentColumns"></tr><tr mat-row *matRowDef="let row; columns: paymentColumns;"></tr>
           </table>
@@ -206,7 +206,7 @@
             <mat-form-field appearance="outline"><mat-label>Min Bill Days</mat-label><input matInput type="number" formControlName="minBillDays" /></mat-form-field>
             <mat-form-field appearance="outline"><mat-label>Days / Month Basis</mat-label><input matInput type="number" formControlName="daysInMonthBasis" /></mat-form-field>
             <div class="checkbox-field"><mat-checkbox formControlName="prorateDaily">Prorate Daily for Monthly Rates</mat-checkbox></div>
-            <div class="form-actions"><button mat-button type="button" (click)="showRateForm.set(false)">Cancel</button><button mat-flat-button color="primary" type="submit">Save Config</button></div>
+            <div class="form-actions"><button mat-button type="button" (click)="showRateForm.set(false)">Cancel</button><button mat-flat-button color="primary" type="submit" [disabled]="isSaving()">{{ isSaving() ? 'Saving...' : 'Save Config' }}</button></div>
           </form>
         </mat-card-content>
       </mat-card>
@@ -221,7 +221,7 @@
           <ng-container matColumnDef="method"><th mat-header-cell *matHeaderCellDef>Rate Method</th><td mat-cell *matCellDef="let r">{{ r.rateMethod }}</td></ng-container>
           <ng-container matColumnDef="rate"><th mat-header-cell *matHeaderCellDef>Rate (₹)</th><td mat-cell *matCellDef="let r"><strong>₹{{ r.rateAmount | number:'1.2-2' }}</strong></td></ng-container>
           <ng-container matColumnDef="basis"><th mat-header-cell *matHeaderCellDef>Rules</th><td mat-cell *matCellDef="let r">Min {{ r.minBillDays }}d · {{ r.prorateDaily ? 'Prorated' : 'Full Month' }} ({{ r.daysInMonthBasis }}d)</td></ng-container>
-          <ng-container matColumnDef="status"><th mat-header-cell *matHeaderCellDef>Status</th><td mat-cell *matCellDef="let r"><span class="status-badge active">{{ r.isActive ? 'Active' : 'Inactive' }}</span></td></ng-container>
+          <ng-container matColumnDef="status"><th mat-header-cell *matHeaderCellDef>Status</th><td mat-cell *matCellDef="let r"><span class="status-badge" [class.active]="r.isActive" [class.inactive]="!r.isActive">{{ r.isActive ? 'Active' : 'Inactive' }}</span></td></ng-container>
           <tr mat-header-row *matHeaderRowDef="rateColumns"></tr><tr mat-row *matRowDef="let row; columns: rateColumns;"></tr>
         </table>
       </div>

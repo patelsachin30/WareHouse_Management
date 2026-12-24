@@ -111,7 +111,16 @@ public sealed class UnitManager : IUnitManager
     {
         var orgId = _tenant.OrganizationId;
         var code = request.UnitCode.Trim().ToUpperInvariant();
-        await GetByIdAsync(id, ct);
+        var existing = await GetByIdAsync(id, ct);
+        if (existing.BaseFactorKg != request.BaseFactorKg ||
+            !string.Equals(existing.UnitCategory, request.UnitCategory, StringComparison.OrdinalIgnoreCase))
+        {
+            var isUsed = await IsUnitReferencedAsync(orgId, id, ct);
+            if (isUsed)
+            {
+                throw new AppException("Cannot change conversion factor or category for a unit that is already referenced by warehouses, godowns, stacks, or transactions.");
+            }
+        }
         await EnsureNoDuplicateCodeAsync(orgId, code, id, ct);
 
         const string sql = """
@@ -144,15 +153,34 @@ public sealed class UnitManager : IUnitManager
 
     public async Task<UnitDto> UpdateStatusAsync(long id, bool isActive, CancellationToken ct = default)
     {
+        var orgId = _tenant.OrganizationId;
+        if (!isActive && await IsUnitReferencedAsync(orgId, id, ct))
+        {
+            throw new AppException("Cannot deactivate a unit that is currently used by active masters or transactions.");
+        }
+
         const string sql = """
             UPDATE unit_master
             SET is_active = @IsActive, modified_by = @UserId
             WHERE organization_id = @OrgId AND unit_id = @Id;
             """;
         var affected = await _dbHelper.ExecuteAsync(
-            sql, new { IsActive = isActive, UserId = _tenant.UserId, OrgId = _tenant.OrganizationId, Id = id }, cancellationToken: ct);
+            sql, new { IsActive = isActive, UserId = _tenant.UserId, OrgId = orgId, Id = id }, cancellationToken: ct);
         if (affected == 0) throw new NotFoundException("Unit not found in your organization.");
         return await GetByIdAsync(id, ct);
+    }
+
+    private async Task<bool> IsUnitReferencedAsync(long orgId, long unitId, CancellationToken ct)
+    {
+        const string sql = """
+            SELECT
+                EXISTS (SELECT 1 FROM warehouse_master WHERE organization_id = @OrgId AND capacity_unit_id = @UnitId)
+                OR EXISTS (SELECT 1 FROM godown_master WHERE organization_id = @OrgId AND capacity_unit_id = @UnitId)
+                OR EXISTS (SELECT 1 FROM stack_master WHERE organization_id = @OrgId AND capacity_unit_id = @UnitId)
+                OR EXISTS (SELECT 1 FROM inward_transaction WHERE organization_id = @OrgId AND unit_id = @UnitId)
+                OR EXISTS (SELECT 1 FROM lot_master WHERE organization_id = @OrgId AND unit_id = @UnitId);
+            """;
+        return await _dbHelper.ExecuteScalarAsync<bool>(sql, new { OrgId = orgId, UnitId = unitId }, cancellationToken: ct);
     }
 
     private async Task EnsureNoDuplicateCodeAsync(long orgId, string code, long? excludeId, CancellationToken ct)

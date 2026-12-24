@@ -30,6 +30,9 @@
 \echo '==> Running 008_billing_rate_config.sql'
 \ir Scripts/008_billing_rate_config.sql
 
+\echo '==> Running 009_audit_hardening_and_transfers.sql'
+\ir Scripts/009_audit_hardening_and_transfers.sql
+
 \echo '==> GrainStock Pro database setup completed successfully!'
 SELECT table_name
 FROM information_schema.tables

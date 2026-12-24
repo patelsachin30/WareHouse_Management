@@ -29,14 +29,17 @@ public sealed class UnitsController : ControllerBase
         => Ok(ApiResponse<UnitDto>.Ok(await _manager.GetByIdAsync(id, ct)));
 
     [HttpPost]
+    [RequirePermission("MASTERS", PermissionAction.Create)]
     public async Task<ActionResult<ApiResponse<UnitDto>>> Create([FromBody] SaveUnitRequestDto request, CancellationToken ct = default)
         => StatusCode(StatusCodes.Status201Created, ApiResponse<UnitDto>.Ok(await _manager.CreateAsync(request, ct), "Unit created successfully."));
 
     [HttpPut("{id:long}")]
+    [RequirePermission("MASTERS", PermissionAction.Edit)]
     public async Task<ActionResult<ApiResponse<UnitDto>>> Update(long id, [FromBody] SaveUnitRequestDto request, CancellationToken ct = default)
         => Ok(ApiResponse<UnitDto>.Ok(await _manager.UpdateAsync(id, request, ct), "Unit updated successfully."));
 
     [HttpPatch("{id:long}/status")]
+    [RequirePermission("MASTERS", PermissionAction.Delete)]
     public async Task<ActionResult<ApiResponse<UnitDto>>> UpdateStatus(long id, [FromBody] MasterStatusRequestDto request, CancellationToken ct = default)
         => Ok(ApiResponse<UnitDto>.Ok(await _manager.UpdateStatusAsync(id, request.IsActive, ct), "Unit status updated."));
 }

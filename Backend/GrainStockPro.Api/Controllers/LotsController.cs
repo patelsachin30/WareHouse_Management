@@ -18,6 +18,7 @@ public sealed class LotsController : ControllerBase
     /// Searches the Lot Register with filters: Trader, Grain, Warehouse, Godown, Stack, LotNo, Date Range, Status.
     /// </summary>
     [HttpGet]
+    [RequirePermission("LOTS", PermissionAction.View)]
     public async Task<ActionResult<ApiResponse<PagedResult<LotDto>>>> GetPaged(
         [FromQuery] LotFilterDto filter, CancellationToken ct = default)
         => Ok(ApiResponse<PagedResult<LotDto>>.Ok(await _manager.GetPagedAsync(filter, ct)));
@@ -41,6 +42,7 @@ public sealed class LotsController : ControllerBase
     /// and optionally allocates it to one or more godowns/stacks atomically.
     /// </summary>
     [HttpPost]
+    [RequirePermission("LOTS", PermissionAction.Create)]
     public async Task<ActionResult<ApiResponse<LotDto>>> Create(
         [FromBody] CreateLotRequestDto request, CancellationToken ct = default)
     {
@@ -54,6 +56,7 @@ public sealed class LotsController : ControllerBase
     /// validating stack &amp; godown capacity and posting immutable Stock_Ledger entries.
     /// </summary>
     [HttpPost("{lotId:long}/allocate")]
+    [RequirePermission("LOTS", PermissionAction.Edit)]
     public async Task<ActionResult<ApiResponse<LotDto>>> Allocate(
         long lotId, [FromBody] AllocateLotRequestDto request, CancellationToken ct = default)
     {

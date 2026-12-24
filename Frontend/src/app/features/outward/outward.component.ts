@@ -4,6 +4,7 @@ import { Component, OnInit, inject, signal } from '@angular/core';
 import { FormArray, FormBuilder, FormsModule, ReactiveFormsModule, Validators } from '@angular/forms';
 import { MatButtonModule } from '@angular/material/button';
 import { MatCardModule } from '@angular/material/card';
+import { MatDialog } from '@angular/material/dialog';
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatIconModule } from '@angular/material/icon';
 import { MatInputModule } from '@angular/material/input';
@@ -16,6 +17,8 @@ import { AvailableLotAllocation, OutwardDto } from '../../core/models/outward-st
 import { AuthService } from '../../core/services/auth.service';
 import { MasterService } from '../../core/services/master.service';
 import { OutwardStockService } from '../../core/services/outward-stock.service';
+import { ConfirmDialogComponent } from '../../shared/components/confirm-dialog/confirm-dialog.component';
+import { ReasonDialogComponent } from '../../shared/components/reason-dialog/reason-dialog.component';
 
 @Component({
   selector: 'app-outward',
@@ -32,6 +35,7 @@ export class OutwardComponent implements OnInit {
   private readonly fb = inject(FormBuilder);
   private readonly service = inject(OutwardStockService);
   private readonly masterService = inject(MasterService);
+  private readonly dialog = inject(MatDialog);
   protected readonly authService = inject(AuthService);
 
   protected readonly displayedColumns = ['outwardNo', 'trader', 'vehicle', 'qty', 'gatePass', 'status', 'actions'];
@@ -98,6 +102,8 @@ export class OutwardComponent implements OnInit {
   }
 
   protected loadAvailableAllocations(): void {
+    // Clear stale selections when trader or warehouse changes so mismatched lots cannot be submitted (M-15)
+    this.linesArray.controls.forEach((c) => c.get('allocationKey')?.setValue(''));
     const { traderId, warehouseId } = this.form.getRawValue();
     if (!traderId) { this.availableAllocations.set([]); return; }
     this.service.getAvailableAllocations(traderId, warehouseId || null).subscribe({
@@ -156,26 +162,56 @@ export class OutwardComponent implements OnInit {
   }
 
   protected approve(row: OutwardDto): void {
-    this.service.approveOutward(row.outwardId).subscribe({
-      next: (res) => { this.successMessage.set(res.message); this.loadOutwards(); },
-      error: (err: HttpErrorResponse) => this.errorMessage.set(err.error?.message || 'Approval failed.')
+    this.dialog.open(ConfirmDialogComponent, {
+      data: {
+        title: `Approve Outward — ${row.outwardNo}`,
+        message: `Approve releasing ${row.totalNetWeight} ${row.unitCode} (${row.totalBags} bags)? Stock will be deducted atomically.`,
+        confirmText: 'Approve & Deduct Stock',
+        confirmColor: 'primary'
+      }
+    }).afterClosed().subscribe((confirmed: boolean) => {
+      if (!confirmed) return;
+      this.service.approveOutward(row.outwardId).subscribe({
+        next: (res) => { this.successMessage.set(res.message); this.loadOutwards(); },
+        error: (err: HttpErrorResponse) => this.errorMessage.set(err.error?.message || 'Approval failed.')
+      });
     });
   }
 
   protected createGatePass(row: OutwardDto): void {
-    const guard = window.prompt('Security Guard Name (optional):') ?? undefined;
-    this.service.generateGatePass(row.outwardId, guard).subscribe({
-      next: (res) => { this.successMessage.set(res.message); this.loadOutwards(); },
-      error: (err: HttpErrorResponse) => this.errorMessage.set(err.error?.message || 'Failed to generate gate pass.')
+    this.dialog.open(ReasonDialogComponent, {
+      data: {
+        title: `Generate Gate Pass — ${row.outwardNo}`,
+        label: 'Security Guard Name (optional)',
+        placeholder: 'Guard name on duty',
+        confirmText: 'Generate Gate Pass',
+        required: false
+      }
+    }).afterClosed().subscribe((guard: string | null) => {
+      if (guard === null || guard === undefined) return;
+      this.service.generateGatePass(row.outwardId, guard || undefined).subscribe({
+        next: (res) => { this.successMessage.set(res.message); this.loadOutwards(); },
+        error: (err: HttpErrorResponse) => this.errorMessage.set(err.error?.message || 'Failed to generate gate pass.')
+      });
     });
   }
 
   protected cancel(row: OutwardDto): void {
-    const reason = window.prompt(`Reason for cancelling ${row.outwardNo} (min 5 chars; stock will be reversed atomically):`);
-    if (!reason || reason.trim().length < 5) return;
-    this.service.cancelOutward(row.outwardId, reason.trim()).subscribe({
-      next: (res) => { this.successMessage.set(res.message); this.loadOutwards(); },
-      error: (err: HttpErrorResponse) => this.errorMessage.set(err.error?.message || 'Cancellation failed.')
+    this.dialog.open(ReasonDialogComponent, {
+      data: {
+        title: `Cancel Outward — ${row.outwardNo}`,
+        message: 'If approved, stock will be restored atomically via immutable REVERSAL entries.',
+        label: 'Cancellation Reason',
+        confirmText: 'Cancel & Reverse Stock',
+        minLength: 5,
+        required: true
+      }
+    }).afterClosed().subscribe((reason: string | null) => {
+      if (!reason) return;
+      this.service.cancelOutward(row.outwardId, reason).subscribe({
+        next: (res) => { this.successMessage.set(res.message); this.loadOutwards(); },
+        error: (err: HttpErrorResponse) => this.errorMessage.set(err.error?.message || 'Cancellation failed.')
+      });
     });
   }
 

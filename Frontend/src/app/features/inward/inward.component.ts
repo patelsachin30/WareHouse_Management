@@ -23,6 +23,7 @@ import { LookupItem } from '../../core/models/master.model';
 import { InwardService } from '../../core/services/inward.service';
 import { MasterService } from '../../core/services/master.service';
 import { ConfirmDialogComponent } from '../../shared/components/confirm-dialog/confirm-dialog.component';
+import { ReasonDialogComponent } from '../../shared/components/reason-dialog/reason-dialog.component';
 
 @Component({
   selector: 'app-inward',
@@ -376,22 +377,26 @@ export class InwardComponent implements OnInit {
   }
 
   protected cancelFromRow(row: InwardDto): void {
-    const reason = window.prompt(`Enter cancellation reason for ${row.inwardNo} (min 5 characters):`);
-    if (!reason || reason.trim().length < 5) {
-      if (reason !== null) {
-        this.errorMessage.set('Cancellation reason must be at least 5 characters.');
+    this.dialog.open(ReasonDialogComponent, {
+      data: {
+        title: `Cancel Inward — ${row.inwardNo}`,
+        message: 'Only inwards without active lots can be cancelled.',
+        label: 'Cancellation Reason',
+        confirmText: 'Cancel Inward',
+        minLength: 5,
+        required: true
       }
-      return;
-    }
-
-    this.inwardService.cancel(row.inwardId, reason.trim()).subscribe({
-      next: (res) => {
-        this.successMessage.set(res.message || 'Inward cancelled.');
-        this.loadRegister();
-      },
-      error: (err: HttpErrorResponse) => {
-        this.errorMessage.set(err.error?.message || 'Unable to cancel inward.');
-      }
+    }).afterClosed().subscribe((reason: string | null) => {
+      if (!reason) return;
+      this.inwardService.cancel(row.inwardId, reason).subscribe({
+        next: (res) => {
+          this.successMessage.set(res.message || 'Inward cancelled.');
+          this.loadRegister();
+        },
+        error: (err: HttpErrorResponse) => {
+          this.errorMessage.set(err.error?.message || 'Unable to cancel inward.');
+        }
+      });
     });
   }
 

@@ -65,11 +65,17 @@ public sealed class ReportManager : IReportManager
         var rawRows = await _dbHelper.QueryAsync<dynamic>(dataSql, param, cancellationToken: ct);
         var mappedRows = rawRows.Select(r => rowMapper((IDictionary<string, object>)r)).ToList();
 
+        var filterSummary = BuildFilterSummary(filter);
+        if (forExport && total > pageSize)
+        {
+            filterSummary = $"{filterSummary} [WARNING: Export capped at first {pageSize:N0} of {total:N0} rows. Narrow date filters to export remaining records.]";
+        }
+
         return new ReportTableResultDto
         {
             ReportKey = def.ReportKey,
             Title = def.Title,
-            FilterSummary = BuildFilterSummary(filter),
+            FilterSummary = filterSummary,
             Columns = columns,
             Rows = mappedRows,
             TotalCount = total,
@@ -270,8 +276,8 @@ public sealed class ReportManager : IReportManager
             """
             SELECT COUNT(*)::INT FROM stock_ledger sl
             WHERE sl.organization_id = @OrgId
-              AND (@FromDate::DATE IS NULL OR sl.movement_date::DATE >= @FromDate)
-              AND (@ToDate::DATE IS NULL OR sl.movement_date::DATE <= @ToDate)
+              AND (@FromDate::DATE IS NULL OR (sl.movement_date AT TIME ZONE 'Asia/Kolkata')::DATE >= @FromDate)
+              AND (@ToDate::DATE IS NULL OR (sl.movement_date AT TIME ZONE 'Asia/Kolkata')::DATE <= @ToDate)
               AND (@TraderId::BIGINT IS NULL OR sl.trader_id = @TraderId)
               AND (@WarehouseId::BIGINT IS NULL OR sl.warehouse_id = @WarehouseId)
               AND (@GrainId::BIGINT IS NULL OR sl.grain_id = @GrainId);
@@ -283,8 +289,8 @@ public sealed class ReportManager : IReportManager
             JOIN grain_master g ON g.organization_id = sl.organization_id AND g.grain_id = sl.grain_id
             JOIN stack_master s ON s.organization_id = sl.organization_id AND s.stack_id = sl.stack_id
             WHERE sl.organization_id = @OrgId
-              AND (@FromDate::DATE IS NULL OR sl.movement_date::DATE >= @FromDate)
-              AND (@ToDate::DATE IS NULL OR sl.movement_date::DATE <= @ToDate)
+              AND (@FromDate::DATE IS NULL OR (sl.movement_date AT TIME ZONE 'Asia/Kolkata')::DATE >= @FromDate)
+              AND (@ToDate::DATE IS NULL OR (sl.movement_date AT TIME ZONE 'Asia/Kolkata')::DATE <= @ToDate)
               AND (@TraderId::BIGINT IS NULL OR sl.trader_id = @TraderId)
               AND (@WarehouseId::BIGINT IS NULL OR sl.warehouse_id = @WarehouseId)
               AND (@GrainId::BIGINT IS NULL OR sl.grain_id = @GrainId)

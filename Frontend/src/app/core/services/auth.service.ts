@@ -16,6 +16,15 @@ const TOKEN_STORAGE_KEY = 'grainstock_access_token';
 const EXPIRY_STORAGE_KEY = 'grainstock_token_expiry';
 const USER_STORAGE_KEY = 'grainstock_current_user';
 
+export type PermissionActionKey =
+  | 'canView'
+  | 'canCreate'
+  | 'canEdit'
+  | 'canDelete'
+  | 'canApprove'
+  | 'canCancel'
+  | 'canExport';
+
 @Injectable({
   providedIn: 'root'
 })
@@ -23,6 +32,7 @@ export class AuthService {
   private readonly http = inject(HttpClient);
   private readonly router = inject(Router);
   private readonly baseUrl = `${environment.apiBaseUrl}/auth`;
+  private expiryTimer: ReturnType<typeof setTimeout> | null = null;
 
   private readonly _token = signal<string | null>(this.readStoredToken());
   private readonly _user = signal<AuthenticatedUser | null>(this.readStoredUser());
@@ -34,17 +44,38 @@ export class AuthService {
     if (!token) {
       return false;
     }
-    const expiry = localStorage.getItem(EXPIRY_STORAGE_KEY);
-    if (!expiry) {
-      return true;
-    }
-    return new Date(expiry).getTime() > Date.now();
+    const expMs = this.resolveExpiryMs(token);
+    return expMs === null ? false : expMs > Date.now();
   });
+
+  readonly isSuperAdmin = computed(() =>
+    this._user()?.roleCode?.toUpperCase() === 'SUPER_ADMIN'
+  );
 
   readonly isAdmin = computed(() => {
     const role = this._user()?.roleCode?.toUpperCase();
     return role === 'SUPER_ADMIN' || role === 'WAREHOUSE_ADMIN';
   });
+
+  constructor() {
+    const token = this._token();
+    if (token) {
+      this.scheduleAutoLogout(token);
+    }
+  }
+
+  hasPermission(moduleCode: string, action: PermissionActionKey = 'canView'): boolean {
+    const user = this._user();
+    if (!user) {
+      return false;
+    }
+    if (user.roleCode?.toUpperCase() === 'SUPER_ADMIN') {
+      return true;
+    }
+    const target = moduleCode.trim().toUpperCase();
+    const perm = user.permissions?.find((p) => p.moduleCode.toUpperCase() === target);
+    return perm ? Boolean(perm[action]) : false;
+  }
 
   login(payload: LoginRequest): Observable<ApiResponse<LoginResponse>> {
     return this.http.post<ApiResponse<LoginResponse>>(`${this.baseUrl}/login`, payload).pipe(
@@ -83,6 +114,10 @@ export class AuthService {
   }
 
   clearSession(): void {
+    if (this.expiryTimer) {
+      clearTimeout(this.expiryTimer);
+      this.expiryTimer = null;
+    }
     localStorage.removeItem(TOKEN_STORAGE_KEY);
     localStorage.removeItem(EXPIRY_STORAGE_KEY);
     localStorage.removeItem(USER_STORAGE_KEY);
@@ -96,15 +131,51 @@ export class AuthService {
     localStorage.setItem(USER_STORAGE_KEY, JSON.stringify(data.user));
     this._token.set(data.accessToken);
     this._user.set(data.user);
+    this.scheduleAutoLogout(data.accessToken);
+  }
+
+  private scheduleAutoLogout(token: string): void {
+    if (this.expiryTimer) {
+      clearTimeout(this.expiryTimer);
+      this.expiryTimer = null;
+    }
+    const expMs = this.resolveExpiryMs(token);
+    if (expMs === null) return;
+    const delay = expMs - Date.now();
+    if (delay <= 0) {
+      this.clearSession();
+      void this.router.navigate(['/login'], { queryParams: { reason: 'expired' } });
+      return;
+    }
+    this.expiryTimer = setTimeout(() => {
+      this.clearSession();
+      void this.router.navigate(['/login'], { queryParams: { reason: 'expired' } });
+    }, Math.min(delay, 2_147_483_647));
+  }
+
+  private resolveExpiryMs(token: string): number | null {
+    const expiry = localStorage.getItem(EXPIRY_STORAGE_KEY);
+    if (expiry) {
+      const parsed = new Date(expiry).getTime();
+      if (!Number.isNaN(parsed)) return parsed;
+    }
+    try {
+      const parts = token.split('.');
+      if (parts.length !== 3) return null;
+      const payload = JSON.parse(atob(parts[1].replace(/-/g, '+').replace(/_/g, '/'))) as { exp?: number };
+      return typeof payload.exp === 'number' ? payload.exp * 1000 : null;
+    } catch {
+      return null;
+    }
   }
 
   private readStoredToken(): string | null {
     const token = localStorage.getItem(TOKEN_STORAGE_KEY);
-    const expiry = localStorage.getItem(EXPIRY_STORAGE_KEY);
     if (!token) {
       return null;
     }
-    if (expiry && new Date(expiry).getTime() <= Date.now()) {
+    const expMs = this.resolveExpiryMs(token);
+    if (expMs === null || expMs <= Date.now()) {
       localStorage.removeItem(TOKEN_STORAGE_KEY);
       localStorage.removeItem(EXPIRY_STORAGE_KEY);
       localStorage.removeItem(USER_STORAGE_KEY);

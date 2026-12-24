@@ -258,15 +258,13 @@ public sealed class AuthManager : IAuthManager
 
     private async Task RecordFailedLoginAttemptAsync(LoginUserRow userRow, CancellationToken cancellationToken)
     {
-        var attempts = userRow.FailedLoginAttempts + 1;
-        var shouldLock = attempts >= MaxFailedLoginAttempts;
-        DateTimeOffset? lockedUntil = shouldLock ? DateTimeOffset.UtcNow.Add(LockoutDuration) : null;
+        var lockUntil = DateTimeOffset.UtcNow.Add(LockoutDuration);
 
         const string sql = """
             UPDATE user_master
-            SET failed_login_attempts = @Attempts,
-                is_locked = @IsLocked,
-                locked_until = @LockedUntil
+            SET failed_login_attempts = failed_login_attempts + 1,
+                is_locked = CASE WHEN failed_login_attempts + 1 >= @MaxAttempts THEN TRUE ELSE is_locked END,
+                locked_until = CASE WHEN failed_login_attempts + 1 >= @MaxAttempts THEN @LockedUntil ELSE locked_until END
             WHERE organization_id = @OrganizationId AND user_id = @UserId;
             """;
 
@@ -274,9 +272,8 @@ public sealed class AuthManager : IAuthManager
             sql,
             new
             {
-                Attempts = attempts,
-                IsLocked = shouldLock,
-                LockedUntil = lockedUntil,
+                MaxAttempts = MaxFailedLoginAttempts,
+                LockedUntil = lockUntil,
                 userRow.OrganizationId,
                 userRow.UserId
             },

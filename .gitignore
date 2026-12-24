@@ -46,3 +46,7 @@ desktop.ini
 # Generated Reports / Uploads
 Backend/GrainStockPro.Api/wwwroot/uploads/
 *.pdf
+*.webm
+Client_Demo/
+pdf-screens/
+recordings/

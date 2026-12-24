@@ -188,12 +188,28 @@ public sealed class WarehouseManager : IWarehouseManager
 
     public async Task<WarehouseDto> UpdateStatusAsync(long id, bool isActive, CancellationToken ct = default)
     {
+        var orgId = _tenant.OrganizationId;
+        if (!isActive)
+        {
+            var hasStockOrGodowns = await _dbHelper.ExecuteScalarAsync<bool>(
+                """
+                SELECT
+                    EXISTS (SELECT 1 FROM lot_master WHERE organization_id = @OrgId AND warehouse_id = @Id AND is_cancelled = FALSE AND available_weight > 0)
+                    OR EXISTS (SELECT 1 FROM godown_master WHERE organization_id = @OrgId AND warehouse_id = @Id AND is_active = TRUE);
+                """,
+                new { OrgId = orgId, Id = id }, cancellationToken: ct);
+            if (hasStockOrGodowns)
+            {
+                throw new AppException("Cannot deactivate a warehouse with active stock or active godowns.");
+            }
+        }
+
         const string sql = """
             UPDATE warehouse_master SET is_active = @IsActive, modified_by = @UserId
             WHERE organization_id = @OrgId AND warehouse_id = @Id;
             """;
         var affected = await _dbHelper.ExecuteAsync(
-            sql, new { IsActive = isActive, UserId = _tenant.UserId, OrgId = _tenant.OrganizationId, Id = id }, cancellationToken: ct);
+            sql, new { IsActive = isActive, UserId = _tenant.UserId, OrgId = orgId, Id = id }, cancellationToken: ct);
         if (affected == 0) throw new NotFoundException("Warehouse not found in your organization.");
         return await GetByIdAsync(id, ct);
     }

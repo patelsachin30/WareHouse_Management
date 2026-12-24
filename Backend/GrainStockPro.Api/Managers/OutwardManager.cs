@@ -262,7 +262,7 @@ public sealed class OutwardManager : IOutwardManager
                     SELECT
                         l.lot_id, l.lot_no, l.trader_id, l.warehouse_id, l.grain_id, l.unit_id,
                         l.available_bags AS lot_available_bags, l.available_weight AS lot_available_weight,
-                        l.is_cancelled AS lot_cancelled,
+                        l.lot_status, l.is_cancelled AS lot_cancelled,
                         la.allocation_id, la.godown_id, la.stack_id, s.stack_code,
                         la.available_bags AS alloc_available_bags, la.available_weight AS alloc_available_weight,
                         la.is_cancelled AS alloc_cancelled,
@@ -283,6 +283,25 @@ public sealed class OutwardManager : IOutwardManager
                 {
                     throw new AppException($"Lot '{row.LotNo}' does not belong to the selected Trader and Warehouse.");
                 }
+                if (string.Equals(row.LotStatus, "ON_HOLD", StringComparison.OrdinalIgnoreCase))
+                {
+                    throw new AppException($"Lot '{row.LotNo}' is currently ON_HOLD and cannot be released.");
+                }
+
+                // Block outward if lot is covered by any active PLEDGED warehouse receipt (C-4)
+                var pledgedReceiptNo = await _dbHelper.ExecuteScalarAsync<string?>("""
+                    SELECT wr.receipt_no
+                    FROM receipt_detail rd
+                    INNER JOIN warehouse_receipt wr ON wr.organization_id = rd.organization_id AND wr.receipt_id = rd.receipt_id
+                    WHERE rd.organization_id = @OrgId AND rd.lot_id = @LotId
+                      AND wr.is_cancelled = FALSE AND rd.line_status <> 'CANCELLED'
+                      AND wr.pledge_status = 'PLEDGED'
+                    LIMIT 1;
+                    """, new { OrgId = orgId, line.LotId }, tx, cancellationToken: ct);
+                if (!string.IsNullOrWhiteSpace(pledgedReceiptNo))
+                {
+                    throw new AppException($"Lot '{row.LotNo}' is pledged under Warehouse Receipt '{pledgedReceiptNo}' and cannot be released until unpledged.");
+                }
 
                 OutwardValidationRules.ValidateSufficientStock(
                     row.LotNo, row.StackCode, row.LotCancelled, row.AllocCancelled,
@@ -298,6 +317,19 @@ public sealed class OutwardManager : IOutwardManager
             if (resolved.Any(x => x.Row.UnitId != unitId))
             {
                 throw new AppException("All outward lines must share the same weight unit.");
+            }
+
+            if (request.ReceiptId.HasValue)
+            {
+                var rcpt = await _dbHelper.QueryFirstOrDefaultAsync<(long TraderId, long WarehouseId, string PledgeStatus, bool IsCancelled)?>(
+                    "SELECT trader_id, warehouse_id, pledge_status, is_cancelled FROM warehouse_receipt WHERE organization_id = @OrgId AND receipt_id = @ReceiptId;",
+                    new { OrgId = orgId, ReceiptId = request.ReceiptId.Value }, tx, cancellationToken: ct)
+                    ?? throw new NotFoundException("Referenced warehouse receipt not found in your organization.");
+                if (rcpt.IsCancelled) throw new AppException("Referenced warehouse receipt is cancelled.");
+                if (rcpt.TraderId != request.TraderId || rcpt.WarehouseId != request.WarehouseId)
+                    throw new AppException("Referenced warehouse receipt does not belong to the selected Trader and Warehouse.");
+                if (rcpt.PledgeStatus == "PLEDGED")
+                    throw new AppException("Cannot release stock against a PLEDGED warehouse receipt.");
             }
 
             var totalBags = request.Lines.Sum(l => l.RequestedBags);
@@ -425,15 +457,41 @@ public sealed class OutwardManager : IOutwardManager
                 detailsSql, new { OrgId = orgId, OutwardId = outwardId }, tx, cancellationToken: ct);
 
             var allLotsClosed = true;
+            var touchedReceiptIds = new HashSet<long>();
+            if (outward.ReceiptId.HasValue) touchedReceiptIds.Add(outward.ReceiptId.Value);
 
             foreach (var line in lines)
             {
-                // Lock lot -> allocation -> godown -> stack in strict hierarchy order
+                // Lock lot -> allocation -> godown -> stack in strict hierarchy order (with unit factors for C-3)
                 var lot = await _dbHelper.QueryFirstOrDefaultAsync<LotStockRow>("""
-                    SELECT lot_no, available_bags, available_weight, released_bags, released_weight, is_cancelled
-                    FROM lot_master WHERE organization_id = @OrgId AND lot_id = @LotId FOR UPDATE;
+                    SELECT l.lot_no, l.available_bags, l.available_weight, l.released_bags, l.released_weight,
+                           l.lot_status, l.is_cancelled, u.base_factor_kg AS unit_factor_kg
+                    FROM lot_master l
+                    JOIN unit_master u ON u.organization_id = l.organization_id AND u.unit_id = l.unit_id
+                    WHERE l.organization_id = @OrgId AND l.lot_id = @LotId FOR UPDATE OF l;
                     """, new { OrgId = orgId, line.LotId }, tx, cancellationToken: ct)
                     ?? throw new NotFoundException($"Lot {line.LotId} not found.");
+
+                if (string.Equals(lot.LotStatus, "ON_HOLD", StringComparison.OrdinalIgnoreCase))
+                {
+                    throw new AppException($"Lot '{lot.LotNo}' is ON_HOLD and cannot be released.");
+                }
+
+                // Lock any active receipt covering this lot even if outward.ReceiptId was omitted (C-4)
+                var activeReceipt = await _dbHelper.QueryFirstOrDefaultAsync<(long ReceiptId, string ReceiptNo, string PledgeStatus)?>(
+                    """
+                    SELECT wr.receipt_id, wr.receipt_no, wr.pledge_status
+                    FROM receipt_detail rd
+                    INNER JOIN warehouse_receipt wr ON wr.organization_id = rd.organization_id AND wr.receipt_id = rd.receipt_id
+                    WHERE rd.organization_id = @OrgId AND rd.lot_id = @LotId
+                      AND wr.is_cancelled = FALSE AND rd.line_status <> 'CANCELLED'
+                    FOR UPDATE OF wr, rd
+                    LIMIT 1;
+                    """, new { OrgId = orgId, line.LotId }, tx, cancellationToken: ct);
+                if (activeReceipt.HasValue && activeReceipt.Value.PledgeStatus == "PLEDGED")
+                {
+                    throw new AppException($"Lot '{lot.LotNo}' is pledged under Warehouse Receipt '{activeReceipt.Value.ReceiptNo}' and cannot be released.");
+                }
 
                 var alloc = await _dbHelper.QueryFirstOrDefaultAsync<AllocStockRow>("""
                     SELECT available_bags, available_weight, released_bags, released_weight, is_cancelled
@@ -441,15 +499,24 @@ public sealed class OutwardManager : IOutwardManager
                     """, new { OrgId = orgId, line.AllocationId }, tx, cancellationToken: ct)
                     ?? throw new NotFoundException($"Allocation {line.AllocationId} not found.");
 
-                await _dbHelper.ExecuteAsync(
-                    "SELECT godown_id FROM godown_master WHERE organization_id = @OrgId AND godown_id = @GodownId FOR UPDATE;",
-                    new { OrgId = orgId, line.GodownId }, tx, cancellationToken: ct);
+                var godownFactor = await _dbHelper.ExecuteScalarAsync<decimal>("""
+                    SELECT u.base_factor_kg
+                    FROM godown_master g
+                    JOIN unit_master u ON u.organization_id = g.organization_id AND u.unit_id = g.capacity_unit_id
+                    WHERE g.organization_id = @OrgId AND g.godown_id = @GodownId FOR UPDATE OF g;
+                    """, new { OrgId = orgId, line.GodownId }, tx, cancellationToken: ct);
 
                 var stack = await _dbHelper.QueryFirstOrDefaultAsync<StackStockRow>("""
-                    SELECT stack_code, max_bags, max_weight, current_bags, current_weight
-                    FROM stack_master WHERE organization_id = @OrgId AND stack_id = @StackId FOR UPDATE;
+                    SELECT s.stack_code, s.max_bags, s.max_weight, s.current_bags, s.current_weight,
+                           u.base_factor_kg AS capacity_factor_kg
+                    FROM stack_master s
+                    JOIN unit_master u ON u.organization_id = s.organization_id AND u.unit_id = s.capacity_unit_id
+                    WHERE s.organization_id = @OrgId AND s.stack_id = @StackId FOR UPDATE OF s;
                     """, new { OrgId = orgId, line.StackId }, tx, cancellationToken: ct)
                     ?? throw new NotFoundException($"Stack {line.StackId} not found.");
+
+                var weightInStackUnit = UnitConversionHelper.ConvertWeight(line.RequestedWeight, lot.UnitFactorKg, stack.CapacityFactorKg);
+                var weightInGodownUnit = UnitConversionHelper.ConvertWeight(line.RequestedWeight, lot.UnitFactorKg, godownFactor);
 
                 // Re-validate under row locks against latest committed stock
                 OutwardValidationRules.ValidateSufficientStock(
@@ -457,7 +524,7 @@ public sealed class OutwardManager : IOutwardManager
                     lot.AvailableWeight, lot.AvailableBags,
                     alloc.AvailableWeight, alloc.AvailableBags,
                     stack.CurrentWeight, stack.CurrentBags,
-                    line.RequestedWeight, line.RequestedBags);
+                    weightInStackUnit, line.RequestedBags);
 
                 // 1. Update Lot_Allocation
                 var newAllocBags = alloc.AvailableBags - line.RequestedBags;
@@ -503,9 +570,9 @@ public sealed class OutwardManager : IOutwardManager
                         Status = lotStatus, UserId = userId, OrgId = orgId, line.LotId
                     }, tx, cancellationToken: ct);
 
-                // 3. Update Stack_Master
+                // 3. Update Stack_Master (unit-normalized)
                 var newStackBags = stack.CurrentBags - line.RequestedBags;
-                var newStackWeight = Math.Round(stack.CurrentWeight - line.RequestedWeight, 3);
+                var newStackWeight = Math.Round(stack.CurrentWeight - weightInStackUnit, 3);
                 await _dbHelper.ExecuteAsync("""
                     UPDATE stack_master
                     SET current_bags = @NewBags,
@@ -521,14 +588,14 @@ public sealed class OutwardManager : IOutwardManager
                         UserId = userId, OrgId = orgId, line.StackId
                     }, tx, cancellationToken: ct);
 
-                // 4. Update Godown_Master
+                // 4. Update Godown_Master (unit-normalized)
                 await _dbHelper.ExecuteAsync("""
                     UPDATE godown_master
                     SET occupied_capacity = GREATEST(occupied_capacity - @Weight, 0.000),
                         modified_by = @UserId
                     WHERE organization_id = @OrgId AND godown_id = @GodownId;
                     """,
-                    new { Weight = line.RequestedWeight, UserId = userId, OrgId = orgId, line.GodownId }, tx, cancellationToken: ct);
+                    new { Weight = weightInGodownUnit, UserId = userId, OrgId = orgId, line.GodownId }, tx, cancellationToken: ct);
 
                 // 5. Update Outward_Detail line
                 await _dbHelper.ExecuteAsync("""
@@ -540,9 +607,11 @@ public sealed class OutwardManager : IOutwardManager
                     new { Bags = line.RequestedBags, Weight = line.RequestedWeight, UserId = userId, OrgId = orgId, DetailId = line.OutwardDetailId },
                     tx, cancellationToken: ct);
 
-                // 6. Sync linked Receipt_Detail if outward references a Warehouse Receipt
-                if (outward.ReceiptId.HasValue)
+                // 6. Auto-sync linked active Receipt_Detail even if ReceiptId was not passed (C-4)
+                var targetReceiptId = activeReceipt?.ReceiptId ?? outward.ReceiptId;
+                if (targetReceiptId.HasValue)
                 {
+                    touchedReceiptIds.Add(targetReceiptId.Value);
                     await _dbHelper.ExecuteAsync("""
                         UPDATE receipt_detail
                         SET released_bags = LEAST(released_bags + @Bags, receipt_bags),
@@ -551,11 +620,12 @@ public sealed class OutwardManager : IOutwardManager
                             modified_by = @UserId
                         WHERE organization_id = @OrgId AND receipt_id = @ReceiptId AND lot_id = @LotId;
                         """,
-                        new { Bags = line.RequestedBags, Weight = line.RequestedWeight, UserId = userId, OrgId = orgId, ReceiptId = outward.ReceiptId.Value, line.LotId },
+                        new { Bags = line.RequestedBags, Weight = line.RequestedWeight, UserId = userId, OrgId = orgId, ReceiptId = targetReceiptId.Value, line.LotId },
                         tx, cancellationToken: ct);
                 }
 
                 // 7. Insert immutable Stock_Ledger OUT movement
+                var balanceInLotUnit = UnitConversionHelper.ConvertWeight(newStackWeight, stack.CapacityFactorKg, lot.UnitFactorKg);
                 var entryNo = await GenerateSequenceNoAsync(orgId, "STL", outward.OutwardDate.Year, "stock_ledger", "entry_no", 40000L, tx, ct);
                 await _dbHelper.ExecuteAsync("""
                     INSERT INTO stock_ledger (
@@ -578,13 +648,13 @@ public sealed class OutwardManager : IOutwardManager
                         line.GrainId, line.LotId, line.UnitId,
                         OutwardId = outwardId, DetailId = line.OutwardDetailId,
                         Bags = line.RequestedBags, Weight = line.RequestedWeight,
-                        BalanceBags = newStackBags, BalanceWeight = newStackWeight,
+                        BalanceBags = newStackBags, BalanceWeight = balanceInLotUnit,
                         Remarks = $"Outward release {outward.OutwardNo} ({lot.LotNo})",
                         UserId = userId
                     }, tx, cancellationToken: ct);
             }
 
-            if (outward.ReceiptId.HasValue)
+            foreach (var rId in touchedReceiptIds)
             {
                 await _dbHelper.ExecuteAsync("""
                     UPDATE warehouse_receipt wr
@@ -592,13 +662,19 @@ public sealed class OutwardManager : IOutwardManager
                         WHEN NOT EXISTS (
                             SELECT 1 FROM receipt_detail rd
                             WHERE rd.organization_id = wr.organization_id AND rd.receipt_id = wr.receipt_id
+                              AND rd.line_status <> 'CANCELLED'
                               AND rd.released_weight < rd.receipt_weight
                         ) THEN 'FULL_RELEASED'
-                        ELSE 'PARTIAL_RELEASED'
+                        WHEN EXISTS (
+                            SELECT 1 FROM receipt_detail rd
+                            WHERE rd.organization_id = wr.organization_id AND rd.receipt_id = wr.receipt_id
+                              AND rd.released_weight > 0
+                        ) THEN 'PARTIAL_RELEASED'
+                        ELSE 'ISSUED'
                     END,
                     modified_by = @UserId
                     WHERE wr.organization_id = @OrgId AND wr.receipt_id = @ReceiptId;
-                    """, new { UserId = userId, OrgId = orgId, ReceiptId = outward.ReceiptId.Value }, tx, cancellationToken: ct);
+                    """, new { UserId = userId, OrgId = orgId, ReceiptId = rId }, tx, cancellationToken: ct);
             }
 
             await _dbHelper.ExecuteAsync("""
@@ -717,8 +793,43 @@ public sealed class OutwardManager : IOutwardManager
                     ORDER BY lot_id ASC, allocation_id ASC, godown_id ASC, stack_id ASC;
                     """, new { OrgId = orgId, OutwardId = outwardId }, tx, cancellationToken: ct);
 
+                var touchedReceiptsOnCancel = new HashSet<long>();
+                if (outward.ReceiptId.HasValue) touchedReceiptsOnCancel.Add(outward.ReceiptId.Value);
+
                 foreach (var line in lines)
                 {
+                    // Lock strictly in ApproveAsync order: lot -> allocation -> godown -> stack (H-11)
+                    var lotRow = await _dbHelper.QueryFirstOrDefaultAsync<(decimal UnitFactorKg, long LotId)?>(
+                        """
+                        SELECT u.base_factor_kg AS unit_factor_kg, l.lot_id
+                        FROM lot_master l
+                        JOIN unit_master u ON u.organization_id = l.organization_id AND u.unit_id = l.unit_id
+                        WHERE l.organization_id = @OrgId AND l.lot_id = @LotId FOR UPDATE OF l;
+                        """, new { OrgId = orgId, line.LotId }, tx, cancellationToken: ct);
+                    var lotFactor = lotRow?.UnitFactorKg ?? 100m;
+
+                    await _dbHelper.ExecuteAsync(
+                        "SELECT allocation_id FROM lot_allocation WHERE organization_id = @OrgId AND allocation_id = @AllocationId FOR UPDATE;",
+                        new { OrgId = orgId, line.AllocationId }, tx, cancellationToken: ct);
+
+                    var godownFactor = await _dbHelper.ExecuteScalarAsync<decimal>("""
+                        SELECT u.base_factor_kg
+                        FROM godown_master g
+                        JOIN unit_master u ON u.organization_id = g.organization_id AND u.unit_id = g.capacity_unit_id
+                        WHERE g.organization_id = @OrgId AND g.godown_id = @GodownId FOR UPDATE OF g;
+                        """, new { OrgId = orgId, line.GodownId }, tx, cancellationToken: ct);
+
+                    var stack = await _dbHelper.QueryFirstOrDefaultAsync<StackStockRow>("""
+                        SELECT s.stack_code, s.max_bags, s.max_weight, s.current_bags, s.current_weight,
+                               u.base_factor_kg AS capacity_factor_kg
+                        FROM stack_master s
+                        JOIN unit_master u ON u.organization_id = s.organization_id AND u.unit_id = s.capacity_unit_id
+                        WHERE s.organization_id = @OrgId AND s.stack_id = @StackId FOR UPDATE OF s;
+                        """, new { OrgId = orgId, line.StackId }, tx, cancellationToken: ct)!;
+
+                    var weightInStackUnit = UnitConversionHelper.ConvertWeight(line.RequestedWeight, lotFactor, stack!.CapacityFactorKg);
+                    var weightInGodownUnit = UnitConversionHelper.ConvertWeight(line.RequestedWeight, lotFactor, godownFactor);
+
                     await _dbHelper.ExecuteAsync("""
                         UPDATE lot_allocation
                         SET released_bags = GREATEST(released_bags - @Bags, 0),
@@ -741,13 +852,8 @@ public sealed class OutwardManager : IOutwardManager
                         WHERE organization_id = @OrgId AND lot_id = @LotId;
                         """, new { Bags = line.RequestedBags, Weight = line.RequestedWeight, UserId = userId, OrgId = orgId, line.LotId }, tx, cancellationToken: ct);
 
-                    var stack = await _dbHelper.QueryFirstOrDefaultAsync<StackStockRow>("""
-                        SELECT stack_code, max_bags, max_weight, current_bags, current_weight
-                        FROM stack_master WHERE organization_id = @OrgId AND stack_id = @StackId FOR UPDATE;
-                        """, new { OrgId = orgId, line.StackId }, tx, cancellationToken: ct)!;
-
-                    var restoredBags = stack!.CurrentBags + line.RequestedBags;
-                    var restoredWeight = Math.Round(stack.CurrentWeight + line.RequestedWeight, 3);
+                    var restoredBags = stack.CurrentBags + line.RequestedBags;
+                    var restoredWeight = Math.Round(stack.CurrentWeight + weightInStackUnit, 3);
                     await _dbHelper.ExecuteAsync("""
                         UPDATE stack_master
                         SET current_bags = @Bags, current_weight = @Weight, stack_status = @Status, modified_by = @UserId
@@ -764,10 +870,20 @@ public sealed class OutwardManager : IOutwardManager
                         UPDATE godown_master
                         SET occupied_capacity = occupied_capacity + @Weight, modified_by = @UserId
                         WHERE organization_id = @OrgId AND godown_id = @GodownId;
-                        """, new { Weight = line.RequestedWeight, UserId = userId, OrgId = orgId, line.GodownId }, tx, cancellationToken: ct);
+                        """, new { Weight = weightInGodownUnit, UserId = userId, OrgId = orgId, line.GodownId }, tx, cancellationToken: ct);
 
-                    if (outward.ReceiptId.HasValue)
+                    // Restore active receipt_detail even if outward.ReceiptId was omitted (H-11)
+                    var activeReceiptId = outward.ReceiptId ?? await _dbHelper.ExecuteScalarAsync<long?>("""
+                        SELECT wr.receipt_id
+                        FROM receipt_detail rd
+                        JOIN warehouse_receipt wr ON wr.organization_id = rd.organization_id AND wr.receipt_id = rd.receipt_id
+                        WHERE rd.organization_id = @OrgId AND rd.lot_id = @LotId AND wr.is_cancelled = FALSE AND rd.line_status <> 'CANCELLED'
+                        LIMIT 1;
+                        """, new { OrgId = orgId, line.LotId }, tx, cancellationToken: ct);
+
+                    if (activeReceiptId.HasValue)
                     {
+                        touchedReceiptsOnCancel.Add(activeReceiptId.Value);
                         await _dbHelper.ExecuteAsync("""
                             UPDATE receipt_detail
                             SET released_bags = GREATEST(released_bags - @Bags, 0),
@@ -775,9 +891,17 @@ public sealed class OutwardManager : IOutwardManager
                                 line_status = CASE WHEN released_weight - @Weight <= 0 THEN 'ACTIVE' ELSE 'PARTIAL_RELEASED' END,
                                 modified_by = @UserId
                             WHERE organization_id = @OrgId AND receipt_id = @ReceiptId AND lot_id = @LotId;
-                            """, new { Bags = line.RequestedBags, Weight = line.RequestedWeight, UserId = userId, OrgId = orgId, ReceiptId = outward.ReceiptId.Value, line.LotId }, tx, cancellationToken: ct);
+                            """, new { Bags = line.RequestedBags, Weight = line.RequestedWeight, UserId = userId, OrgId = orgId, ReceiptId = activeReceiptId.Value, line.LotId }, tx, cancellationToken: ct);
                     }
 
+                    // Link Reversal_Of_Ledger_Id to original OUT ledger row
+                    var origLedgerId = await _dbHelper.ExecuteScalarAsync<long?>("""
+                        SELECT stock_ledger_id FROM stock_ledger
+                        WHERE organization_id = @OrgId AND source_type = 'OUTWARD' AND source_id = @OutwardId AND source_detail_id = @DetailId AND movement_type = 'OUT'
+                        LIMIT 1;
+                        """, new { OrgId = orgId, OutwardId = outwardId, DetailId = line.OutwardDetailId }, tx, cancellationToken: ct);
+
+                    var balanceInLotUnit = UnitConversionHelper.ConvertWeight(restoredWeight, stack.CapacityFactorKg, lotFactor);
                     // Immutable REVERSAL IN entry in Stock_Ledger
                     var entryNo = await GenerateSequenceNoAsync(orgId, "STL", DateTime.UtcNow.Year, "stock_ledger", "entry_no", 40000L, tx, ct);
                     await _dbHelper.ExecuteAsync("""
@@ -785,13 +909,15 @@ public sealed class OutwardManager : IOutwardManager
                             organization_id, entry_no, movement_date,
                             warehouse_id, godown_id, stack_id, trader_id, grain_id, lot_id, unit_id,
                             source_type, source_id, source_detail_id, movement_type,
-                            bags_in, bags_out, weight_in, weight_out, balance_bags, balance_weight, remarks, created_by
+                            bags_in, bags_out, weight_in, weight_out, balance_bags, balance_weight,
+                            reversal_of_ledger_id, remarks, created_by
                         )
                         VALUES (
                             @OrgId, @EntryNo, NOW(),
                             @WarehouseId, @GodownId, @StackId, @TraderId, @GrainId, @LotId, @UnitId,
                             'REVERSAL', @OutwardId, @DetailId, 'IN',
-                            @Bags, 0, @Weight, 0.000, @BalanceBags, @BalanceWeight, @Remarks, @UserId
+                            @Bags, 0, @Weight, 0.000, @BalanceBags, @BalanceWeight,
+                            @ReversalOf, @Remarks, @UserId
                         );
                         """,
                         new
@@ -801,10 +927,34 @@ public sealed class OutwardManager : IOutwardManager
                             line.GrainId, line.LotId, line.UnitId,
                             OutwardId = outwardId, DetailId = line.OutwardDetailId,
                             Bags = line.RequestedBags, Weight = line.RequestedWeight,
-                            BalanceBags = restoredBags, BalanceWeight = restoredWeight,
+                            BalanceBags = restoredBags, BalanceWeight = balanceInLotUnit,
+                            ReversalOf = origLedgerId,
                             Remarks = $"Reversal of cancelled outward {outward.OutwardNo}: {request.Reason.Trim()}",
                             UserId = userId
                         }, tx, cancellationToken: ct);
+                }
+
+                // Recompute warehouse_receipt.receipt_status after reversal (H-11)
+                foreach (var rId in touchedReceiptsOnCancel)
+                {
+                    await _dbHelper.ExecuteAsync("""
+                        UPDATE warehouse_receipt wr
+                        SET receipt_status = CASE
+                            WHEN NOT EXISTS (
+                                SELECT 1 FROM receipt_detail rd
+                                WHERE rd.organization_id = wr.organization_id AND rd.receipt_id = wr.receipt_id
+                                  AND rd.line_status <> 'CANCELLED' AND rd.released_weight < rd.receipt_weight
+                            ) THEN 'FULL_RELEASED'
+                            WHEN EXISTS (
+                                SELECT 1 FROM receipt_detail rd
+                                WHERE rd.organization_id = wr.organization_id AND rd.receipt_id = wr.receipt_id
+                                  AND rd.released_weight > 0
+                            ) THEN 'PARTIAL_RELEASED'
+                            ELSE 'ISSUED'
+                        END,
+                        modified_by = @UserId
+                        WHERE wr.organization_id = @OrgId AND wr.receipt_id = @ReceiptId;
+                        """, new { UserId = userId, OrgId = orgId, ReceiptId = rId }, tx, cancellationToken: ct);
                 }
 
                 await _dbHelper.ExecuteAsync("""
@@ -890,6 +1040,7 @@ public sealed class OutwardManager : IOutwardManager
         public int AllocAvailableBags { get; init; }
         public decimal AllocAvailableWeight { get; init; }
         public bool AllocCancelled { get; init; }
+        public string LotStatus { get; init; } = string.Empty;
         public int StackCurrentBags { get; init; }
         public decimal StackCurrentWeight { get; init; }
     }
@@ -943,6 +1094,8 @@ public sealed class OutwardManager : IOutwardManager
         public decimal AvailableWeight { get; init; }
         public int ReleasedBags { get; init; }
         public decimal ReleasedWeight { get; init; }
+        public string LotStatus { get; init; } = string.Empty;
+        public decimal UnitFactorKg { get; init; } = 100m;
         public bool IsCancelled { get; init; }
     }
 
@@ -962,5 +1115,6 @@ public sealed class OutwardManager : IOutwardManager
         public decimal MaxWeight { get; init; }
         public int CurrentBags { get; init; }
         public decimal CurrentWeight { get; init; }
+        public decimal CapacityFactorKg { get; init; } = 100m;
     }
 }

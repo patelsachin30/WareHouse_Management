@@ -195,6 +195,7 @@ public sealed class UserManager : IUserManager
         var orgId = _currentTenant.OrganizationId;
         var currentUserId = _currentTenant.UserId;
 
+        await EnsureCanManageTargetUserAsync(orgId, userId, cancellationToken);
         await EnsureRoleExistsAsync(orgId, request.RoleId, cancellationToken);
 
         const string sql = """
@@ -243,6 +244,8 @@ public sealed class UserManager : IUserManager
             throw new AppException("You cannot deactivate your own account.");
         }
 
+        await EnsureCanManageTargetUserAsync(orgId, userId, cancellationToken);
+
         const string sql = """
             UPDATE user_master
             SET is_active = @IsActive,
@@ -281,6 +284,8 @@ public sealed class UserManager : IUserManager
         EnsureAdmin();
         var orgId = _currentTenant.OrganizationId;
         var currentUserId = _currentTenant.UserId;
+
+        await EnsureCanManageTargetUserAsync(orgId, userId, cancellationToken);
         var hash = _passwordHasher.HashPassword(request.NewPassword);
 
         const string sql = """
@@ -313,23 +318,54 @@ public sealed class UserManager : IUserManager
         }
     }
 
+    private async Task EnsureCanManageTargetUserAsync(long orgId, long targetUserId, CancellationToken cancellationToken)
+    {
+        const string sql = """
+            SELECT r.role_code
+            FROM user_master u
+            JOIN role_master r ON r.organization_id = u.organization_id AND r.role_id = u.role_id
+            WHERE u.organization_id = @OrganizationId AND u.user_id = @UserId
+            LIMIT 1;
+            """;
+
+        var targetRoleCode = await _dbHelper.ExecuteScalarAsync<string?>(
+            sql,
+            new { OrganizationId = orgId, UserId = targetUserId },
+            cancellationToken: cancellationToken);
+
+        if (targetRoleCode is null)
+        {
+            throw new NotFoundException("User not found in your organization.");
+        }
+
+        if (string.Equals(targetRoleCode, "SUPER_ADMIN", StringComparison.OrdinalIgnoreCase) && !_currentTenant.IsSuperAdmin)
+        {
+            throw new ForbiddenException("Only a SUPER_ADMIN can modify or reset another SUPER_ADMIN account.");
+        }
+    }
+
     private async Task EnsureRoleExistsAsync(long orgId, long roleId, CancellationToken cancellationToken)
     {
         const string sql = """
-            SELECT EXISTS (
-                SELECT 1 FROM role_master
-                WHERE organization_id = @OrganizationId AND role_id = @RoleId AND is_active = TRUE
-            );
+            SELECT role_code
+            FROM role_master
+            WHERE organization_id = @OrganizationId AND role_id = @RoleId AND is_active = TRUE
+            LIMIT 1;
             """;
 
-        var exists = await _dbHelper.ExecuteScalarAsync<bool>(
+        var roleCode = await _dbHelper.ExecuteScalarAsync<string?>(
             sql,
             new { OrganizationId = orgId, RoleId = roleId },
             cancellationToken: cancellationToken);
 
-        if (!exists)
+        if (roleCode is null)
         {
             throw new AppException("Selected role does not exist or is inactive in your organization.");
+        }
+
+        if (string.Equals(roleCode, "SUPER_ADMIN", StringComparison.OrdinalIgnoreCase) && !_currentTenant.IsSuperAdmin)
+        {
+            throw new ForbiddenException("Only a SUPER_ADMIN can assign the SUPER_ADMIN role.");
         }
     }
 }

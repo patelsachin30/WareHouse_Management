@@ -29,14 +29,17 @@ public sealed class GrainsController : ControllerBase
         => Ok(ApiResponse<GrainDto>.Ok(await _manager.GetByIdAsync(id, ct)));
 
     [HttpPost]
+    [RequirePermission("MASTERS", PermissionAction.Create)]
     public async Task<ActionResult<ApiResponse<GrainDto>>> Create([FromBody] SaveGrainRequestDto request, CancellationToken ct = default)
         => StatusCode(StatusCodes.Status201Created, ApiResponse<GrainDto>.Ok(await _manager.CreateAsync(request, ct), "Grain commodity created successfully."));
 
     [HttpPut("{id:long}")]
+    [RequirePermission("MASTERS", PermissionAction.Edit)]
     public async Task<ActionResult<ApiResponse<GrainDto>>> Update(long id, [FromBody] SaveGrainRequestDto request, CancellationToken ct = default)
         => Ok(ApiResponse<GrainDto>.Ok(await _manager.UpdateAsync(id, request, ct), "Grain commodity updated successfully."));
 
     [HttpPatch("{id:long}/status")]
+    [RequirePermission("MASTERS", PermissionAction.Delete)]
     public async Task<ActionResult<ApiResponse<GrainDto>>> UpdateStatus(long id, [FromBody] MasterStatusRequestDto request, CancellationToken ct = default)
         => Ok(ApiResponse<GrainDto>.Ok(await _manager.UpdateStatusAsync(id, request.IsActive, ct), "Grain commodity status updated."));
 }
