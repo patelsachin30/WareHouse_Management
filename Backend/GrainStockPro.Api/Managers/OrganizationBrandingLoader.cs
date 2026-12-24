@@ -29,7 +29,7 @@ public static class OrganizationBrandingLoader
         byte[]? qrBytes = null;
         if (!string.IsNullOrWhiteSpace(verificationUrl))
         {
-            qrBytes = QrCodeHelper.GeneratePng(verificationUrl, pixelsPerModule: 6);
+            qrBytes = QrCodeHelper.GeneratePng(verificationUrl, pixelsPerModule: 10);
         }
 
         return new OrganizationBrandingAssets

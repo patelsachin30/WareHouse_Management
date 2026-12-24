@@ -260,13 +260,13 @@ public static class WarehouseReceiptPdfGenerator
 
                 if (branding?.QrCodeBytes is { Length: > 0 } qrBytes)
                 {
-                    row.ConstantItem(18);
-                    row.ConstantItem(84).AlignCenter().Column(qrCol =>
+                    row.ConstantItem(12);
+                    row.ConstantItem(152).AlignCenter().Column(qrCol =>
                     {
-                        qrCol.Item().AlignCenter().Width(68).Height(68).Border(0.5f).BorderColor(BorderGray).Padding(2).Image(qrBytes);
-                        qrCol.Item().PaddingTop(2).AlignCenter().Text("Scan to verify").FontSize(6.5f).SemiBold().FontColor(BrandGreen);
+                        qrCol.Item().AlignCenter().Width(136).Height(136).Border(0.5f).BorderColor(BorderGray).Padding(4).Image(qrBytes);
+                        qrCol.Item().PaddingTop(3).AlignCenter().Text("Scan to verify").FontSize(8).SemiBold().FontColor(BrandGreen);
                     });
-                    row.ConstantItem(18);
+                    row.ConstantItem(12);
                 }
                 else
                 {

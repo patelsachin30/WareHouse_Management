@@ -198,10 +198,10 @@ public static class OutwardPdfGenerator
                         if (branding?.QrCodeBytes is { Length: > 0 } qrBytes)
                         {
                             qrRow.ConstantItem(16);
-                            qrRow.ConstantItem(84).AlignCenter().Column(qrCol =>
+                            qrRow.ConstantItem(152).AlignCenter().Column(qrCol =>
                             {
-                                qrCol.Item().AlignCenter().Width(70).Height(70).Border(0.5f).BorderColor(BorderGray).Padding(2).Image(qrBytes);
-                                qrCol.Item().PaddingTop(2).AlignCenter().Text("Scan to verify").FontSize(6.5f).SemiBold().FontColor(BrandAmber);
+                                qrCol.Item().AlignCenter().Width(140).Height(140).Border(0.5f).BorderColor(BorderGray).Padding(4).Image(qrBytes);
+                                qrCol.Item().PaddingTop(3).AlignCenter().Text("Scan to verify").FontSize(8).SemiBold().FontColor(BrandAmber);
                             });
                         }
                     });
