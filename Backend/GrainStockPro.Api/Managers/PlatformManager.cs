@@ -146,6 +146,9 @@ public sealed class PlatformManager : IPlatformManager
         return PagedResult<PlatformOrganizationDto>.Create(items, total, page, pageSize);
     }
 
+    public Task<string> GetNextOrganizationCodeAsync(CancellationToken ct = default)
+        => MasterCodeGenerator.GenerateOrganizationCodeAsync(_dbHelper, null, ct);
+
     public async Task<PlatformOrganizationDto> GetOrganizationByIdAsync(long orgId, CancellationToken ct = default)
     {
         const string sql = """
@@ -194,22 +197,8 @@ public sealed class PlatformManager : IPlatformManager
     public async Task<PlatformOrganizationDto> OnboardOrganizationAsync(
         OnboardOrganizationRequestDto request, CancellationToken ct = default)
     {
-        var orgCode = request.OrganizationCode.Trim().ToUpperInvariant();
-        if (string.Equals(orgCode, PlatformOrgCode, StringComparison.OrdinalIgnoreCase))
-        {
-            throw new ConflictException($"Organization code '{PlatformOrgCode}' is reserved for the system platform.");
-        }
-
         var gstin = string.IsNullOrWhiteSpace(request.Gstin) ? null : request.Gstin.Trim().ToUpperInvariant();
         var pan = string.IsNullOrWhiteSpace(request.Pan) ? null : request.Pan.Trim().ToUpperInvariant();
-
-        var codeExists = await _dbHelper.ExecuteScalarAsync<bool>(
-            "SELECT EXISTS (SELECT 1 FROM organization_master WHERE UPPER(organization_code) = @Code);",
-            new { Code = orgCode }, cancellationToken: ct);
-        if (codeExists)
-        {
-            throw new ConflictException($"Organization code '{orgCode}' is already registered.");
-        }
 
         if (gstin is not null)
         {
@@ -226,6 +215,8 @@ public sealed class PlatformManager : IPlatformManager
 
         var newOrgId = await _dbHelper.ExecuteInTransactionAsync(async (_, tx) =>
         {
+            var orgCode = await MasterCodeGenerator.GenerateOrganizationCodeAsync(_dbHelper, tx, ct);
+
             // 1. Create Organization
             const string orgSql = """
                 INSERT INTO organization_master (

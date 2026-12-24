@@ -41,9 +41,10 @@
         <form [formGroup]="onboardForm" (ngSubmit)="submitOnboard()" class="form-grid">
           <div class="section-heading col-span-full">Company & Subscription Details</div>
           <mat-form-field appearance="outline">
-            <mat-label>Organization Code *</mat-label>
-            <input matInput formControlName="organizationCode" placeholder="SHREE-AGRO" style="text-transform: uppercase" />
-            <mat-hint>Used by client on login screen</mat-hint>
+            <mat-label>Organization Code</mat-label>
+            <input matInput formControlName="organizationCode" [readonly]="true" tabindex="-1" placeholder="Auto-generated" />
+            <mat-icon matSuffix style="font-size:16px;height:16px;width:16px;opacity:0.6" title="Auto-generated (read-only)">lock</mat-icon>
+            <mat-hint>Auto-generated (used by client on login)</mat-hint>
           </mat-form-field>
           <mat-form-field appearance="outline">
             <mat-label>Organization Name *</mat-label>

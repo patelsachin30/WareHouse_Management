@@ -9,6 +9,7 @@ public interface IPlatformManager
     Task<PagedResult<PlatformOrganizationDto>> GetOrganizationsAsync(
         string? search, string? subscriptionStatus, string? subscriptionPlan,
         int page, int pageSize, CancellationToken ct = default);
+    Task<string> GetNextOrganizationCodeAsync(CancellationToken ct = default);
     Task<PlatformOrganizationDto> GetOrganizationByIdAsync(long orgId, CancellationToken ct = default);
     Task<PlatformOrganizationDto> OnboardOrganizationAsync(OnboardOrganizationRequestDto request, CancellationToken ct = default);
     Task<PlatformOrganizationDto> UpdateOrganizationAsync(long orgId, UpdateOrganizationPlanRequestDto request, CancellationToken ct = default);

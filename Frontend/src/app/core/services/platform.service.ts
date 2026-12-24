@@ -40,6 +40,10 @@ export class PlatformService {
     return this.http.get<ApiResponse<PagedResult<PlatformOrganization>>>(`${this.baseUrl}/organizations`, { params });
   }
 
+  getNextOrganizationCode(): Observable<ApiResponse<string>> {
+    return this.http.get<ApiResponse<string>>(`${this.baseUrl}/organizations/next-code`);
+  }
+
   onboard(payload: OnboardOrganizationPayload): Observable<ApiResponse<PlatformOrganization>> {
     return this.http.post<ApiResponse<PlatformOrganization>>(`${this.baseUrl}/organizations`, payload);
   }

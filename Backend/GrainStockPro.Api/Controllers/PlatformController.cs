@@ -38,6 +38,10 @@ public sealed class PlatformController : ControllerBase
         => Ok(ApiResponse<PagedResult<PlatformOrganizationDto>>.Ok(
             await _manager.GetOrganizationsAsync(search, subscriptionStatus, subscriptionPlan, page, pageSize, ct)));
 
+    [HttpGet("organizations/next-code")]
+    public async Task<ActionResult<ApiResponse<string>>> GetNextCode(CancellationToken ct = default)
+        => Ok(ApiResponse<string>.Ok(await _manager.GetNextOrganizationCodeAsync(ct)));
+
     [HttpGet("organizations/{id:long}")]
     public async Task<ActionResult<ApiResponse<PlatformOrganizationDto>>> GetById(long id, CancellationToken ct = default)
         => Ok(ApiResponse<PlatformOrganizationDto>.Ok(await _manager.GetOrganizationByIdAsync(id, ct)));

@@ -17,6 +17,7 @@ public static partial class MasterCodeGenerator
     private const int LockNsWarehouse = 93000;
     private const int LockNsGodown = 94000;
     private const int LockNsStack = 95000;
+    private const int LockNsOrganization = 96000;
 
     private const int MaxCodeLength = 30;
 
@@ -253,6 +254,42 @@ public static partial class MasterCodeGenerator
                 "stack_master",
                 "organization_id = @OrgId AND godown_id = @GodownId AND UPPER(stack_code) = @Code",
                 new { OrgId = orgId, GodownId = godownId, Code = candidate },
+                tx,
+                ct);
+            if (!exists) return candidate;
+            nextSeq++;
+        }
+    }
+
+    public static async Task<string> GenerateOrganizationCodeAsync(
+        IDbHelper dbHelper,
+        IDbTransaction? tx,
+        CancellationToken ct)
+    {
+        const string prefix = "ORG";
+        if (tx is not null)
+        {
+            await AcquireLockAsync(dbHelper, LockNsOrganization, 1, tx, ct);
+        }
+
+        var pattern = $"^{prefix}-([0-9]+)$";
+        var nextSeq = await GetNextSequenceAsync(
+            dbHelper,
+            "organization_master",
+            "organization_code",
+            "1 = 1",
+            new { Pattern = pattern },
+            tx,
+            ct);
+
+        while (true)
+        {
+            var candidate = $"{prefix}-{nextSeq:D4}";
+            var exists = await ExistsAsync(
+                dbHelper,
+                "organization_master",
+                "UPPER(organization_code) = @Code",
+                new { Code = candidate },
                 tx,
                 ct);
             if (!exists) return candidate;

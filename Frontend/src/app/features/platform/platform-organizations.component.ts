@@ -69,7 +69,7 @@ export class PlatformOrganizationsComponent implements OnInit {
   protected pageSize = 10;
 
   protected readonly onboardForm = this.fb.nonNullable.group({
-    organizationCode: ['', [Validators.required, Validators.maxLength(30), Validators.pattern(/^[A-Za-z0-9-]+$/)]],
+    organizationCode: ['', [Validators.maxLength(30)]],
     organizationName: ['', [Validators.required, Validators.maxLength(200)]],
     legalName: ['', [Validators.required, Validators.maxLength(250)]],
     gstin: ['', [Validators.maxLength(15)]],
@@ -164,6 +164,14 @@ export class PlatformOrganizationsComponent implements OnInit {
       addressLine1: '', addressLine2: '', city: '', state: '', pincode: '',
       subscriptionPlan: 'STARTER', maxWarehouses: 1,
       adminFullName: '', adminUsername: '', adminEmail: '', adminMobileNo: '', adminPassword: ''
+    });
+    this.platformService.getNextOrganizationCode().subscribe({
+      next: (res) => {
+        if (this.mode() === 'create') {
+          this.onboardForm.controls.organizationCode.setValue(res.data || '');
+        }
+      },
+      error: () => undefined
     });
   }
 

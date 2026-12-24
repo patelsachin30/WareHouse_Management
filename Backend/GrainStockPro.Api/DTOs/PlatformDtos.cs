@@ -41,8 +41,8 @@ public sealed class PlatformOrganizationDto
 
 public sealed class OnboardOrganizationRequestDto
 {
-    [Required, MaxLength(30), RegularExpression("^[A-Za-z0-9-]+$", ErrorMessage = "Organization code can contain only letters, numbers, and hyphens.")]
-    public string OrganizationCode { get; init; } = string.Empty;
+    [MaxLength(30)]
+    public string? OrganizationCode { get; init; }
 
     [Required, MaxLength(200)]
     public string OrganizationName { get; init; } = string.Empty;
