@@ -217,13 +217,12 @@ export class PlatformOrganizationsComponent implements OnInit {
   protected onPlanSelectedForEdit(planCode: string): void {
     const plan = this.plans().find((p) => p.planCode === planCode);
     if (!plan) return;
+    this.editForm.controls.maxWarehouses.setValue(plan.defaultMaxWarehouses);
     const org = this.selectedOrg();
     if (org && org.subscriptionPlan.toUpperCase() === planCode.toUpperCase()) {
-      this.editForm.controls.maxWarehouses.setValue(org.maxWarehouses);
       this.editForm.controls.subscriptionExpiresOn.setValue(org.subscriptionExpiresOn || '');
       return;
     }
-    this.editForm.controls.maxWarehouses.setValue(plan.defaultMaxWarehouses);
     this.editForm.controls.subscriptionExpiresOn.setValue(this.computeExpiryDate(plan.durationDays));
   }
 
@@ -280,6 +279,7 @@ export class PlatformOrganizationsComponent implements OnInit {
     this.mode.set('edit');
     this.errorMessage.set(null);
     this.successMessage.set(null);
+    const currentPlan = this.plans().find((p) => p.planCode.toUpperCase() === org.subscriptionPlan.toUpperCase());
     this.editForm.reset({
       organizationName: org.organizationName,
       legalName: org.legalName,
@@ -288,7 +288,7 @@ export class PlatformOrganizationsComponent implements OnInit {
       subscriptionPlan: org.subscriptionPlan,
       subscriptionStatus: org.subscriptionStatus,
       subscriptionExpiresOn: org.subscriptionExpiresOn || '',
-      maxWarehouses: org.maxWarehouses,
+      maxWarehouses: currentPlan?.defaultMaxWarehouses ?? org.maxWarehouses,
       isActive: org.isActive
     });
   }

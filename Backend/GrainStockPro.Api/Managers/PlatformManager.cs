@@ -256,7 +256,7 @@ public sealed class PlatformManager : IPlatformManager
                 Pincode = request.Pincode.Trim(),
                 Plan = planCode,
                 ExpiresOn = computedExpiresOn,
-                request.MaxWarehouses,
+                MaxWarehouses = selectedPlan.DefaultMaxWarehouses,
                 CreatedBy = _tenant.UserId
             }, tx, cancellationToken: ct);
 
@@ -467,7 +467,7 @@ public sealed class PlatformManager : IPlatformManager
             Plan = planCode,
             Status = request.SubscriptionStatus.Trim().ToUpperInvariant(),
             ExpiresOn = expiresOn,
-            request.MaxWarehouses,
+            MaxWarehouses = selectedPlan.DefaultMaxWarehouses,
             request.IsActive,
             ModifiedBy = _tenant.UserId,
             OrgId = orgId,
@@ -582,32 +582,48 @@ public sealed class PlatformManager : IPlatformManager
             throw new ConflictException($"Subscription plan code '{code}' is already used by another plan.");
         }
 
-        const string sql = """
-            UPDATE subscription_plan_master
-            SET plan_code = @Code,
-                plan_name = @Name,
-                description = @Desc,
-                default_max_warehouses = @MaxWh,
-                monthly_price = @MonthlyPrice,
-                annual_price = @AnnualPrice,
-                duration_days = @DurationDays,
-                is_active = @IsActive,
-                modified_by = @ModifiedBy
-            WHERE plan_id = @PlanId;
-            """;
-
-        await _dbHelper.ExecuteAsync(sql, new
+        await _dbHelper.ExecuteInTransactionAsync(async (_, tx) =>
         {
-            Code = code,
-            Name = request.PlanName.Trim(),
-            Desc = request.Description?.Trim(),
-            MaxWh = request.DefaultMaxWarehouses,
-            request.MonthlyPrice,
-            request.AnnualPrice,
-            request.DurationDays,
-            request.IsActive,
-            ModifiedBy = _tenant.UserId,
-            PlanId = planId
+            const string sql = """
+                UPDATE subscription_plan_master
+                SET plan_code = @Code,
+                    plan_name = @Name,
+                    description = @Desc,
+                    default_max_warehouses = @MaxWh,
+                    monthly_price = @MonthlyPrice,
+                    annual_price = @AnnualPrice,
+                    duration_days = @DurationDays,
+                    is_active = @IsActive,
+                    modified_by = @ModifiedBy
+                WHERE plan_id = @PlanId;
+                """;
+
+            await _dbHelper.ExecuteAsync(sql, new
+            {
+                Code = code,
+                Name = request.PlanName.Trim(),
+                Desc = request.Description?.Trim(),
+                MaxWh = request.DefaultMaxWarehouses,
+                request.MonthlyPrice,
+                request.AnnualPrice,
+                request.DurationDays,
+                request.IsActive,
+                ModifiedBy = _tenant.UserId,
+                PlanId = planId
+            }, tx, cancellationToken: ct);
+
+            // Keep existing organizations on this plan aligned with the plan's warehouse limit
+            await _dbHelper.ExecuteAsync("""
+                UPDATE organization_master
+                SET max_warehouses = @MaxWh,
+                    modified_by = @ModifiedBy
+                WHERE UPPER(subscription_plan) = @Code
+                  AND organization_code <> @PlatformCode;
+                """,
+                new { MaxWh = request.DefaultMaxWarehouses, ModifiedBy = _tenant.UserId, Code = code, PlatformCode = PlatformOrgCode },
+                tx, cancellationToken: ct);
+
+            return true;
         }, cancellationToken: ct);
 
         return await GetPlanByIdAsync(planId, ct);
@@ -639,10 +655,10 @@ public sealed class PlatformManager : IPlatformManager
             ?? throw new NotFoundException("Subscription plan not found.");
     }
 
-    private async Task<(bool IsActive, int DurationDays)> GetActivePlanOrThrowAsync(string planCode, bool requireActive, CancellationToken ct)
+    private async Task<(bool IsActive, int DurationDays, int DefaultMaxWarehouses)> GetActivePlanOrThrowAsync(string planCode, bool requireActive, CancellationToken ct)
     {
-        var plan = await _dbHelper.QueryFirstOrDefaultAsync<(bool IsActive, int DurationDays)?>(
-            "SELECT is_active, duration_days FROM subscription_plan_master WHERE UPPER(plan_code) = @Code LIMIT 1;",
+        var plan = await _dbHelper.QueryFirstOrDefaultAsync<(bool IsActive, int DurationDays, int DefaultMaxWarehouses)?>(
+            "SELECT is_active, duration_days, default_max_warehouses FROM subscription_plan_master WHERE UPPER(plan_code) = @Code LIMIT 1;",
             new { Code = planCode }, cancellationToken: ct);
         if (plan is null)
         {

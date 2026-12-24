@@ -79,9 +79,10 @@
                   </mat-select>
                 </mat-form-field>
                 <mat-form-field appearance="outline">
-                  <mat-label>Max Warehouses *</mat-label>
-                  <input matInput type="number" min="1" max="500" formControlName="maxWarehouses" />
-                  <mat-hint>Enforced automatically on warehouse creation</mat-hint>
+                  <mat-label>Max Warehouses (Auto)</mat-label>
+                  <input matInput type="number" formControlName="maxWarehouses" [readonly]="true" tabindex="-1" style="pointer-events: none;" />
+                  <mat-icon matSuffix style="font-size:16px;height:16px;width:16px;opacity:0.6" title="Auto-set from selected plan">lock</mat-icon>
+                  <mat-hint>Auto-set from selected plan &amp; enforced</mat-hint>
                 </mat-form-field>
                 <mat-form-field appearance="outline">
                   <mat-label>Expiry Date (Auto)</mat-label>
@@ -150,8 +151,10 @@
                   </mat-select>
                 </mat-form-field>
                 <mat-form-field appearance="outline">
-                  <mat-label>Max Warehouses *</mat-label>
-                  <input matInput type="number" min="1" max="500" formControlName="maxWarehouses" />
+                  <mat-label>Max Warehouses (Auto)</mat-label>
+                  <input matInput type="number" formControlName="maxWarehouses" [readonly]="true" tabindex="-1" style="pointer-events: none;" />
+                  <mat-icon matSuffix style="font-size:16px;height:16px;width:16px;opacity:0.6" title="Auto-set from selected plan">lock</mat-icon>
+                  <mat-hint>Auto-set from selected plan &amp; enforced</mat-hint>
                 </mat-form-field>
                 <mat-form-field appearance="outline">
                   <mat-label>Expiry Date (Auto)</mat-label>
