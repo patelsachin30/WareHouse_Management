@@ -8,6 +8,8 @@ import {
   OnboardOrganizationPayload,
   PlatformOrganization,
   PlatformSummary,
+  SaveSubscriptionPlanPayload,
+  SubscriptionPlan,
   UpdateOrganizationPlanPayload
 } from '../models/platform.model';
 
@@ -56,5 +58,17 @@ export class PlatformService {
     return this.http.post<ApiResponse<object>>(`${this.baseUrl}/organizations/${orgId}/reset-admin-password`, {
       newPassword
     });
+  }
+
+  getPlans(): Observable<ApiResponse<SubscriptionPlan[]>> {
+    return this.http.get<ApiResponse<SubscriptionPlan[]>>(`${this.baseUrl}/plans`);
+  }
+
+  createPlan(payload: SaveSubscriptionPlanPayload): Observable<ApiResponse<SubscriptionPlan>> {
+    return this.http.post<ApiResponse<SubscriptionPlan>>(`${this.baseUrl}/plans`, payload);
+  }
+
+  updatePlan(planId: number, payload: SaveSubscriptionPlanPayload): Observable<ApiResponse<SubscriptionPlan>> {
+    return this.http.put<ApiResponse<SubscriptionPlan>>(`${this.baseUrl}/plans/${planId}`, payload);
   }
 }

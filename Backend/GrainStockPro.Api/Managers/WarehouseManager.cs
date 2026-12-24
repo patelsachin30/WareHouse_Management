@@ -100,6 +100,7 @@ public sealed class WarehouseManager : IWarehouseManager
 
         var newId = await _dbHelper.ExecuteInTransactionAsync(async (_, tx) =>
         {
+            await EnsureWarehouseQuotaAvailableAsync(orgId, tx, ct);
             var code = await MasterCodeGenerator.GenerateWarehouseCodeAsync(_dbHelper, orgId, tx, ct);
 
             const string sql = """
@@ -206,14 +207,48 @@ public sealed class WarehouseManager : IWarehouseManager
             }
         }
 
-        const string sql = """
-            UPDATE warehouse_master SET is_active = @IsActive, modified_by = @UserId
-            WHERE organization_id = @OrgId AND warehouse_id = @Id;
-            """;
-        var affected = await _dbHelper.ExecuteAsync(
-            sql, new { IsActive = isActive, UserId = _tenant.UserId, OrgId = orgId, Id = id }, cancellationToken: ct);
+        var affected = await _dbHelper.ExecuteInTransactionAsync(async (_, tx) =>
+        {
+            if (isActive)
+            {
+                var currentlyActive = await _dbHelper.ExecuteScalarAsync<bool?>(
+                    "SELECT is_active FROM warehouse_master WHERE organization_id = @OrgId AND warehouse_id = @Id FOR UPDATE;",
+                    new { OrgId = orgId, Id = id }, tx, cancellationToken: ct)
+                    ?? throw new NotFoundException("Warehouse not found in your organization.");
+                if (!currentlyActive)
+                {
+                    await EnsureWarehouseQuotaAvailableAsync(orgId, tx, ct);
+                }
+            }
+
+            const string sql = """
+                UPDATE warehouse_master SET is_active = @IsActive, modified_by = @UserId
+                WHERE organization_id = @OrgId AND warehouse_id = @Id;
+                """;
+            return await _dbHelper.ExecuteAsync(
+                sql, new { IsActive = isActive, UserId = _tenant.UserId, OrgId = orgId, Id = id }, tx, cancellationToken: ct);
+        }, cancellationToken: ct);
         if (affected == 0) throw new NotFoundException("Warehouse not found in your organization.");
         return await GetByIdAsync(id, ct);
+    }
+
+    private async Task EnsureWarehouseQuotaAvailableAsync(long orgId, System.Data.IDbTransaction tx, CancellationToken ct)
+    {
+        // Lock org row so concurrent create/reactivate calls cannot exceed Max_Warehouses.
+        var maxWarehouses = await _dbHelper.ExecuteScalarAsync<int?>(
+            "SELECT max_warehouses FROM organization_master WHERE organization_id = @OrgId FOR UPDATE;",
+            new { OrgId = orgId }, tx, cancellationToken: ct)
+            ?? throw new NotFoundException("Organization not found.");
+
+        var activeCount = await _dbHelper.ExecuteScalarAsync<int>(
+            "SELECT COUNT(*)::INT FROM warehouse_master WHERE organization_id = @OrgId AND is_active = TRUE;",
+            new { OrgId = orgId }, tx, cancellationToken: ct);
+
+        if (activeCount >= maxWarehouses)
+        {
+            throw new ForbiddenException(
+                $"Warehouse limit reached for your current subscription plan ({activeCount}/{maxWarehouses} active). Please contact your platform administrator to upgrade your plan.");
+        }
     }
 
     private async Task EnsureDependenciesExistAsync(long orgId, long unitId, long? managerUserId, CancellationToken ct)

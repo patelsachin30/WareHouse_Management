@@ -14,4 +14,8 @@ public interface IPlatformManager
     Task<PlatformOrganizationDto> OnboardOrganizationAsync(OnboardOrganizationRequestDto request, CancellationToken ct = default);
     Task<PlatformOrganizationDto> UpdateOrganizationAsync(long orgId, UpdateOrganizationPlanRequestDto request, CancellationToken ct = default);
     Task ResetPrimaryAdminPasswordAsync(long orgId, string newPassword, CancellationToken ct = default);
+
+    Task<IReadOnlyList<SubscriptionPlanDto>> GetPlansAsync(CancellationToken ct = default);
+    Task<SubscriptionPlanDto> CreatePlanAsync(SaveSubscriptionPlanRequestDto request, CancellationToken ct = default);
+    Task<SubscriptionPlanDto> UpdatePlanAsync(long planId, SaveSubscriptionPlanRequestDto request, CancellationToken ct = default);
 }

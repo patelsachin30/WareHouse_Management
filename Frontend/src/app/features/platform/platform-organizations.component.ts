@@ -1,6 +1,6 @@
-import { CommonModule, DatePipe } from '@angular/common';
+import { CommonModule, DatePipe, DecimalPipe } from '@angular/common';
 import { HttpErrorResponse } from '@angular/common/http';
-import { Component, OnInit, inject, signal } from '@angular/core';
+import { Component, OnInit, computed, inject, signal } from '@angular/core';
 import { FormBuilder, FormsModule, ReactiveFormsModule, Validators } from '@angular/forms';
 import { MatButtonModule } from '@angular/material/button';
 import { MatCardModule } from '@angular/material/card';
@@ -12,9 +12,11 @@ import { MatPaginatorModule, PageEvent } from '@angular/material/paginator';
 import { MatProgressBarModule } from '@angular/material/progress-bar';
 import { MatSelectModule } from '@angular/material/select';
 import { MatTableModule } from '@angular/material/table';
+import { MatTabsModule } from '@angular/material/tabs';
 import {
   PlatformOrganization,
-  PlatformSummary
+  PlatformSummary,
+  SubscriptionPlan
 } from '../../core/models/platform.model';
 import { PlatformService } from '../../core/services/platform.service';
 
@@ -22,9 +24,10 @@ import { PlatformService } from '../../core/services/platform.service';
   selector: 'app-platform-organizations',
   standalone: true,
   imports: [
-    CommonModule, DatePipe, FormsModule, ReactiveFormsModule,
+    CommonModule, DatePipe, DecimalPipe, FormsModule, ReactiveFormsModule,
     MatCardModule, MatTableModule, MatPaginatorModule, MatButtonModule, MatIconModule,
-    MatFormFieldModule, MatInputModule, MatSelectModule, MatCheckboxModule, MatProgressBarModule
+    MatFormFieldModule, MatInputModule, MatSelectModule, MatCheckboxModule, MatProgressBarModule,
+    MatTabsModule
   ],
   templateUrl: './platform-organizations.component.html',
   styleUrls: ['../../shared/styles/_master-page.scss', './platform-organizations.component.scss']
@@ -39,7 +42,19 @@ export class PlatformOrganizationsComponent implements OnInit {
     'location',
     'plan',
     'usage',
+    'expiry',
     'primaryAdmin',
+    'status',
+    'actions'
+  ];
+
+  protected readonly planColumns = [
+    'planCode',
+    'planName',
+    'defaultMaxWarehouses',
+    'pricing',
+    'durationDays',
+    'organizationCount',
     'status',
     'actions'
   ];
@@ -52,15 +67,20 @@ export class PlatformOrganizationsComponent implements OnInit {
     totalUsers: 0
   });
   protected readonly items = signal<PlatformOrganization[]>([]);
+  protected readonly plans = signal<SubscriptionPlan[]>([]);
+  protected readonly activePlans = computed(() => this.plans().filter((p) => p.isActive));
   protected readonly totalCount = signal(0);
   protected readonly isLoading = signal(true);
+  protected readonly isLoadingPlans = signal(true);
   protected readonly isSaving = signal(false);
   protected readonly errorMessage = signal<string | null>(null);
   protected readonly successMessage = signal<string | null>(null);
   protected readonly hidePassword = signal(true);
 
   protected readonly mode = signal<'closed' | 'create' | 'edit' | 'resetPassword'>('closed');
+  protected readonly planMode = signal<'closed' | 'create' | 'edit'>('closed');
   protected readonly selectedOrg = signal<PlatformOrganization | null>(null);
+  protected readonly selectedPlan = signal<SubscriptionPlan | null>(null);
 
   protected search = '';
   protected statusFilter = '';
@@ -82,7 +102,8 @@ export class PlatformOrganizationsComponent implements OnInit {
     city: ['', [Validators.required, Validators.maxLength(100)]],
     state: ['', [Validators.required, Validators.maxLength(100)]],
     pincode: ['', [Validators.required, Validators.maxLength(10)]],
-    subscriptionPlan: ['STARTER' as 'TRIAL' | 'STARTER' | 'PROFESSIONAL' | 'ENTERPRISE', [Validators.required]],
+    subscriptionPlan: ['STARTER', [Validators.required]],
+    subscriptionExpiresOn: [''],
     maxWarehouses: [1, [Validators.required, Validators.min(1), Validators.max(500)]],
     adminFullName: ['', [Validators.required, Validators.maxLength(150)]],
     adminUsername: ['', [Validators.required, Validators.maxLength(60), Validators.pattern(/^[A-Za-z0-9._-]+$/)]],
@@ -96,8 +117,9 @@ export class PlatformOrganizationsComponent implements OnInit {
     legalName: ['', [Validators.required, Validators.maxLength(250)]],
     email: ['', [Validators.required, Validators.email, Validators.maxLength(150)]],
     phone: ['', [Validators.required, Validators.maxLength(20)]],
-    subscriptionPlan: ['STARTER' as 'TRIAL' | 'STARTER' | 'PROFESSIONAL' | 'ENTERPRISE', [Validators.required]],
+    subscriptionPlan: ['STARTER', [Validators.required]],
     subscriptionStatus: ['ACTIVE' as 'ACTIVE' | 'SUSPENDED' | 'EXPIRED' | 'CANCELLED', [Validators.required]],
+    subscriptionExpiresOn: [''],
     maxWarehouses: [1, [Validators.required, Validators.min(1), Validators.max(500)]],
     isActive: [true]
   });
@@ -106,8 +128,20 @@ export class PlatformOrganizationsComponent implements OnInit {
     newPassword: ['', [Validators.required, Validators.minLength(8), Validators.maxLength(100)]]
   });
 
+  protected readonly planForm = this.fb.nonNullable.group({
+    planCode: ['', [Validators.required, Validators.maxLength(30), Validators.pattern(/^[A-Za-z0-9_-]+$/)]],
+    planName: ['', [Validators.required, Validators.maxLength(100)]],
+    description: ['', [Validators.maxLength(300)]],
+    defaultMaxWarehouses: [1, [Validators.required, Validators.min(1), Validators.max(500)]],
+    monthlyPrice: [0, [Validators.required, Validators.min(0)]],
+    annualPrice: [0, [Validators.required, Validators.min(0)]],
+    durationDays: [30, [Validators.required, Validators.min(1), Validators.max(3650)]],
+    isActive: [true]
+  });
+
   ngOnInit(): void {
     this.loadSummary();
+    this.loadPlans();
     this.load();
   }
 
@@ -115,6 +149,20 @@ export class PlatformOrganizationsComponent implements OnInit {
     this.platformService.getSummary().subscribe({
       next: (res) => { if (res.data) this.summary.set(res.data); },
       error: () => undefined
+    });
+  }
+
+  protected loadPlans(): void {
+    this.isLoadingPlans.set(true);
+    this.platformService.getPlans().subscribe({
+      next: (res) => {
+        this.isLoadingPlans.set(false);
+        this.plans.set(res.data || []);
+      },
+      error: (err: HttpErrorResponse) => {
+        this.isLoadingPlans.set(false);
+        this.errorMessage.set(err.error?.message || 'Unable to load subscription plans.');
+      }
     });
   }
 
@@ -152,17 +200,44 @@ export class PlatformOrganizationsComponent implements OnInit {
     this.load();
   }
 
+  protected isExpired(dateStr?: string | null): boolean {
+    if (!dateStr) return false;
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+    return new Date(dateStr) < today;
+  }
+
+  protected onPlanSelectedForOnboard(planCode: string): void {
+    const plan = this.plans().find((p) => p.planCode === planCode);
+    if (!plan) return;
+    this.onboardForm.controls.maxWarehouses.setValue(plan.defaultMaxWarehouses);
+  }
+
+  protected onPlanSelectedForEdit(planCode: string): void {
+    const plan = this.plans().find((p) => p.planCode === planCode);
+    if (!plan) return;
+    this.editForm.controls.maxWarehouses.setValue(plan.defaultMaxWarehouses);
+  }
+
+  protected editPlanOptions(): SubscriptionPlan[] {
+    const currentCode = this.selectedOrg()?.subscriptionPlan;
+    return this.plans().filter((p) => p.isActive || p.planCode === currentCode);
+  }
+
   protected openOnboard(): void {
     this.selectedOrg.set(null);
     this.mode.set('create');
     this.errorMessage.set(null);
     this.successMessage.set(null);
     this.hidePassword.set(true);
+    const defaultPlan = this.activePlans().find((p) => p.planCode === 'STARTER') ?? this.activePlans()[0];
     this.onboardForm.reset({
       organizationCode: '', organizationName: '', legalName: '',
       gstin: '', pan: '', wdraLicenseNo: '', email: '', phone: '',
       addressLine1: '', addressLine2: '', city: '', state: '', pincode: '',
-      subscriptionPlan: 'STARTER', maxWarehouses: 1,
+      subscriptionPlan: defaultPlan?.planCode || 'STARTER',
+      subscriptionExpiresOn: '',
+      maxWarehouses: defaultPlan?.defaultMaxWarehouses ?? 1,
       adminFullName: '', adminUsername: '', adminEmail: '', adminMobileNo: '', adminPassword: ''
     });
     this.platformService.getNextOrganizationCode().subscribe({
@@ -187,6 +262,7 @@ export class PlatformOrganizationsComponent implements OnInit {
       phone: org.phone,
       subscriptionPlan: org.subscriptionPlan,
       subscriptionStatus: org.subscriptionStatus,
+      subscriptionExpiresOn: org.subscriptionExpiresOn || '',
       maxWarehouses: org.maxWarehouses,
       isActive: org.isActive
     });
@@ -214,6 +290,7 @@ export class PlatformOrganizationsComponent implements OnInit {
     this.platformService.onboard({
       ...raw,
       organizationCode: raw.organizationCode.trim().toUpperCase(),
+      subscriptionExpiresOn: raw.subscriptionExpiresOn || null,
       gstin: raw.gstin?.trim() || null,
       pan: raw.pan?.trim() || null,
       wdraLicenseNo: raw.wdraLicenseNo?.trim() || null,
@@ -229,6 +306,7 @@ export class PlatformOrganizationsComponent implements OnInit {
             : (res.message || 'Organization onboarded successfully.')
         );
         this.loadSummary();
+        this.loadPlans();
         this.load();
       },
       error: (err: HttpErrorResponse) => {
@@ -248,12 +326,17 @@ export class PlatformOrganizationsComponent implements OnInit {
     this.errorMessage.set(null);
     this.successMessage.set(null);
 
-    this.platformService.update(org.organizationId, this.editForm.getRawValue()).subscribe({
+    const raw = this.editForm.getRawValue();
+    this.platformService.update(org.organizationId, {
+      ...raw,
+      subscriptionExpiresOn: raw.subscriptionExpiresOn || null
+    }).subscribe({
       next: (res) => {
         this.isSaving.set(false);
         this.mode.set('closed');
         this.successMessage.set(res.message || 'Organization updated.');
         this.loadSummary();
+        this.loadPlans();
         this.load();
       },
       error: (err: HttpErrorResponse) => {
@@ -282,6 +365,77 @@ export class PlatformOrganizationsComponent implements OnInit {
       error: (err: HttpErrorResponse) => {
         this.isSaving.set(false);
         this.errorMessage.set(err.error?.message || 'Unable to reset admin password.');
+      }
+    });
+  }
+
+  // Subscription Plan CRUD
+  protected openCreatePlan(): void {
+    this.selectedPlan.set(null);
+    this.planMode.set('create');
+    this.errorMessage.set(null);
+    this.successMessage.set(null);
+    this.planForm.reset({
+      planCode: '',
+      planName: '',
+      description: '',
+      defaultMaxWarehouses: 1,
+      monthlyPrice: 0,
+      annualPrice: 0,
+      durationDays: 30,
+      isActive: true
+    });
+  }
+
+  protected openEditPlan(plan: SubscriptionPlan): void {
+    this.selectedPlan.set(plan);
+    this.planMode.set('edit');
+    this.errorMessage.set(null);
+    this.successMessage.set(null);
+    this.planForm.reset({
+      planCode: plan.planCode,
+      planName: plan.planName,
+      description: plan.description || '',
+      defaultMaxWarehouses: plan.defaultMaxWarehouses,
+      monthlyPrice: plan.monthlyPrice,
+      annualPrice: plan.annualPrice,
+      durationDays: plan.durationDays,
+      isActive: plan.isActive
+    });
+  }
+
+  protected submitPlan(): void {
+    if (this.planForm.invalid || this.isSaving()) {
+      this.planForm.markAllAsTouched();
+      return;
+    }
+    this.isSaving.set(true);
+    this.errorMessage.set(null);
+    this.successMessage.set(null);
+
+    const raw = this.planForm.getRawValue();
+    const payload = {
+      ...raw,
+      planCode: raw.planCode.trim().toUpperCase(),
+      description: raw.description?.trim() || null
+    };
+
+    const existing = this.selectedPlan();
+    const req$ = existing
+      ? this.platformService.updatePlan(existing.planId, payload)
+      : this.platformService.createPlan(payload);
+
+    req$.subscribe({
+      next: (res) => {
+        this.isSaving.set(false);
+        this.planMode.set('closed');
+        this.successMessage.set(res.message || 'Subscription plan saved.');
+        this.loadPlans();
+        this.load();
+      },
+      error: (err: HttpErrorResponse) => {
+        this.isSaving.set(false);
+        this.errorMessage.set(err.error?.message || 'Unable to save subscription plan.');
       }
     });
   }

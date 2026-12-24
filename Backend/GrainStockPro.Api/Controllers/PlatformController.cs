@@ -70,4 +70,24 @@ public sealed class PlatformController : ControllerBase
         await _manager.ResetPrimaryAdminPasswordAsync(id, request.NewPassword, ct);
         return Ok(ApiResponse<object>.Ok(new { }, "Primary admin password reset and account unlocked."));
     }
+
+    [HttpGet("plans")]
+    public async Task<ActionResult<ApiResponse<IReadOnlyList<SubscriptionPlanDto>>>> GetPlans(CancellationToken ct = default)
+        => Ok(ApiResponse<IReadOnlyList<SubscriptionPlanDto>>.Ok(await _manager.GetPlansAsync(ct)));
+
+    [HttpPost("plans")]
+    public async Task<ActionResult<ApiResponse<SubscriptionPlanDto>>> CreatePlan(
+        [FromBody] SaveSubscriptionPlanRequestDto request, CancellationToken ct = default)
+    {
+        var plan = await _manager.CreatePlanAsync(request, ct);
+        return StatusCode(StatusCodes.Status201Created,
+            ApiResponse<SubscriptionPlanDto>.Ok(plan, $"Subscription plan '{plan.PlanCode}' created."));
+    }
+
+    [HttpPut("plans/{planId:long}")]
+    public async Task<ActionResult<ApiResponse<SubscriptionPlanDto>>> UpdatePlan(
+        long planId, [FromBody] SaveSubscriptionPlanRequestDto request, CancellationToken ct = default)
+        => Ok(ApiResponse<SubscriptionPlanDto>.Ok(
+            await _manager.UpdatePlanAsync(planId, request, ct),
+            "Subscription plan updated successfully."));
 }

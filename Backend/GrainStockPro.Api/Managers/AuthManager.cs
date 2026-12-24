@@ -45,6 +45,7 @@ public sealed class AuthManager : IAuthManager
                 o.organization_name,
                 o.is_active AS org_is_active,
                 o.subscription_status,
+                o.subscription_expires_on,
                 u.role_id,
                 r.role_code,
                 r.role_name,
@@ -79,6 +80,16 @@ public sealed class AuthManager : IAuthManager
         if (!userRow.OrgIsActive || !string.Equals(userRow.SubscriptionStatus, "ACTIVE", StringComparison.OrdinalIgnoreCase))
         {
             throw new ForbiddenException("Your organization subscription is not active. Please contact support.");
+        }
+
+        if (userRow.SubscriptionExpiresOn.HasValue)
+        {
+            var todayIst = DateOnly.FromDateTime(DateTime.UtcNow.AddMinutes(330));
+            if (userRow.SubscriptionExpiresOn.Value < todayIst)
+            {
+                throw new ForbiddenException(
+                    $"Your organization subscription expired on {userRow.SubscriptionExpiresOn.Value:dd MMM yyyy}. Please contact support to renew.");
+            }
         }
 
         if (!userRow.IsActive)
@@ -317,6 +328,7 @@ public sealed class AuthManager : IAuthManager
         public string OrganizationName { get; init; } = string.Empty;
         public bool OrgIsActive { get; init; }
         public string SubscriptionStatus { get; init; } = string.Empty;
+        public DateOnly? SubscriptionExpiresOn { get; init; }
         public long RoleId { get; init; }
         public string RoleCode { get; init; } = string.Empty;
         public string RoleName { get; init; } = string.Empty;

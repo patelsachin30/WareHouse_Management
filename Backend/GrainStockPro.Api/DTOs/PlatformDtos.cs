@@ -29,6 +29,7 @@ public sealed class PlatformOrganizationDto
     public string Pincode { get; init; } = string.Empty;
     public string SubscriptionPlan { get; init; } = "STARTER";
     public string SubscriptionStatus { get; init; } = "ACTIVE";
+    public DateOnly? SubscriptionExpiresOn { get; init; }
     public int MaxWarehouses { get; init; }
     public bool IsActive { get; init; }
     public int WarehouseCount { get; init; }
@@ -80,8 +81,10 @@ public sealed class OnboardOrganizationRequestDto
     [Required, MaxLength(10)]
     public string Pincode { get; init; } = string.Empty;
 
-    [Required, RegularExpression("^(TRIAL|STARTER|PROFESSIONAL|ENTERPRISE)$")]
+    [Required, MaxLength(30)]
     public string SubscriptionPlan { get; init; } = "STARTER";
+
+    public DateOnly? SubscriptionExpiresOn { get; init; }
 
     [Range(1, 500)]
     public int MaxWarehouses { get; init; } = 1;
@@ -117,11 +120,13 @@ public sealed class UpdateOrganizationPlanRequestDto
     [Required, MaxLength(20)]
     public string Phone { get; init; } = string.Empty;
 
-    [Required, RegularExpression("^(TRIAL|STARTER|PROFESSIONAL|ENTERPRISE)$")]
+    [Required, MaxLength(30)]
     public string SubscriptionPlan { get; init; } = "STARTER";
 
     [Required, RegularExpression("^(ACTIVE|SUSPENDED|EXPIRED|CANCELLED)$")]
     public string SubscriptionStatus { get; init; } = "ACTIVE";
+
+    public DateOnly? SubscriptionExpiresOn { get; init; }
 
     [Range(1, 500)]
     public int MaxWarehouses { get; init; } = 1;
@@ -133,4 +138,46 @@ public sealed class ResetOrgAdminPasswordRequestDto
 {
     [Required, MinLength(8), MaxLength(100)]
     public string NewPassword { get; init; } = string.Empty;
+}
+
+public sealed class SubscriptionPlanDto
+{
+    public long PlanId { get; init; }
+    public string PlanCode { get; init; } = string.Empty;
+    public string PlanName { get; init; } = string.Empty;
+    public string? Description { get; init; }
+    public int DefaultMaxWarehouses { get; init; }
+    public decimal MonthlyPrice { get; init; }
+    public decimal AnnualPrice { get; init; }
+    public int DurationDays { get; init; }
+    public bool IsActive { get; init; }
+    public int OrganizationCount { get; init; }
+    public DateTimeOffset CreatedOn { get; init; }
+    public DateTimeOffset? ModifiedOn { get; init; }
+}
+
+public sealed class SaveSubscriptionPlanRequestDto
+{
+    [Required, MaxLength(30), RegularExpression("^[A-Za-z0-9_-]+$", ErrorMessage = "Plan code can contain only letters, numbers, hyphens, and underscores.")]
+    public string PlanCode { get; init; } = string.Empty;
+
+    [Required, MaxLength(100)]
+    public string PlanName { get; init; } = string.Empty;
+
+    [MaxLength(300)]
+    public string? Description { get; init; }
+
+    [Range(1, 500)]
+    public int DefaultMaxWarehouses { get; init; } = 1;
+
+    [Range(0, 10000000)]
+    public decimal MonthlyPrice { get; init; }
+
+    [Range(0, 100000000)]
+    public decimal AnnualPrice { get; init; }
+
+    [Range(1, 3650)]
+    public int DurationDays { get; init; } = 30;
+
+    public bool IsActive { get; init; } = true;
 }

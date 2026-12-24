@@ -21,8 +21,9 @@ export interface PlatformOrganization {
   city: string;
   state: string;
   pincode: string;
-  subscriptionPlan: 'TRIAL' | 'STARTER' | 'PROFESSIONAL' | 'ENTERPRISE';
+  subscriptionPlan: string;
   subscriptionStatus: 'ACTIVE' | 'SUSPENDED' | 'EXPIRED' | 'CANCELLED';
+  subscriptionExpiresOn?: string | null;
   maxWarehouses: number;
   isActive: boolean;
   warehouseCount: number;
@@ -47,7 +48,8 @@ export interface OnboardOrganizationPayload {
   city: string;
   state: string;
   pincode: string;
-  subscriptionPlan: 'TRIAL' | 'STARTER' | 'PROFESSIONAL' | 'ENTERPRISE';
+  subscriptionPlan: string;
+  subscriptionExpiresOn?: string | null;
   maxWarehouses: number;
   adminFullName: string;
   adminUsername: string;
@@ -61,8 +63,35 @@ export interface UpdateOrganizationPlanPayload {
   legalName: string;
   email: string;
   phone: string;
-  subscriptionPlan: 'TRIAL' | 'STARTER' | 'PROFESSIONAL' | 'ENTERPRISE';
+  subscriptionPlan: string;
   subscriptionStatus: 'ACTIVE' | 'SUSPENDED' | 'EXPIRED' | 'CANCELLED';
+  subscriptionExpiresOn?: string | null;
   maxWarehouses: number;
+  isActive: boolean;
+}
+
+export interface SubscriptionPlan {
+  planId: number;
+  planCode: string;
+  planName: string;
+  description?: string | null;
+  defaultMaxWarehouses: number;
+  monthlyPrice: number;
+  annualPrice: number;
+  durationDays: number;
+  isActive: boolean;
+  organizationCount: number;
+  createdOn: string;
+  modifiedOn?: string | null;
+}
+
+export interface SaveSubscriptionPlanPayload {
+  planCode: string;
+  planName: string;
+  description?: string | null;
+  defaultMaxWarehouses: number;
+  monthlyPrice: number;
+  annualPrice: number;
+  durationDays: number;
   isActive: boolean;
 }

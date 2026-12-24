@@ -102,9 +102,10 @@ public sealed class PlatformManager : IPlatformManager
                 o.pincode,
                 o.subscription_plan,
                 o.subscription_status,
+                o.subscription_expires_on,
                 o.max_warehouses,
                 o.is_active,
-                (SELECT COUNT(*)::INT FROM warehouse_master w WHERE w.organization_id = o.organization_id) AS warehouse_count,
+                (SELECT COUNT(*)::INT FROM warehouse_master w WHERE w.organization_id = o.organization_id AND w.is_active = TRUE) AS warehouse_count,
                 (SELECT COUNT(*)::INT FROM user_master u WHERE u.organization_id = o.organization_id) AS user_count,
                 pa.email AS primary_admin_email,
                 pa.username AS primary_admin_username,
@@ -169,9 +170,10 @@ public sealed class PlatformManager : IPlatformManager
                 o.pincode,
                 o.subscription_plan,
                 o.subscription_status,
+                o.subscription_expires_on,
                 o.max_warehouses,
                 o.is_active,
-                (SELECT COUNT(*)::INT FROM warehouse_master w WHERE w.organization_id = o.organization_id) AS warehouse_count,
+                (SELECT COUNT(*)::INT FROM warehouse_master w WHERE w.organization_id = o.organization_id AND w.is_active = TRUE) AS warehouse_count,
                 (SELECT COUNT(*)::INT FROM user_master u WHERE u.organization_id = o.organization_id) AS user_count,
                 pa.email AS primary_admin_email,
                 pa.username AS primary_admin_username,
@@ -211,6 +213,9 @@ public sealed class PlatformManager : IPlatformManager
             }
         }
 
+        var planCode = request.SubscriptionPlan.Trim().ToUpperInvariant();
+        await EnsurePlanExistsAsync(planCode, requireActive: true, ct);
+
         var passwordHash = _passwordHasher.HashPassword(request.AdminPassword);
 
         var newOrgId = await _dbHelper.ExecuteInTransactionAsync(async (_, tx) =>
@@ -222,12 +227,12 @@ public sealed class PlatformManager : IPlatformManager
                 INSERT INTO organization_master (
                     organization_code, organization_name, legal_name, gstin, pan, wdra_license_no,
                     email, phone, address_line1, address_line2, city, state, pincode,
-                    subscription_plan, subscription_status, max_warehouses, is_active, created_by
+                    subscription_plan, subscription_status, subscription_expires_on, max_warehouses, is_active, created_by
                 )
                 VALUES (
                     @OrgCode, @OrgName, @LegalName, @Gstin, @Pan, @WdraLicenseNo,
                     @Email, @Phone, @AddressLine1, @AddressLine2, @City, @State, @Pincode,
-                    @Plan, 'ACTIVE', @MaxWarehouses, TRUE, @CreatedBy
+                    @Plan, 'ACTIVE', @ExpiresOn, @MaxWarehouses, TRUE, @CreatedBy
                 )
                 RETURNING organization_id;
                 """;
@@ -247,7 +252,8 @@ public sealed class PlatformManager : IPlatformManager
                 City = request.City.Trim(),
                 State = request.State.Trim(),
                 Pincode = request.Pincode.Trim(),
-                Plan = request.SubscriptionPlan.Trim().ToUpperInvariant(),
+                Plan = planCode,
+                ExpiresOn = request.SubscriptionExpiresOn,
                 request.MaxWarehouses,
                 CreatedBy = _tenant.UserId
             }, tx, cancellationToken: ct);
@@ -428,7 +434,10 @@ public sealed class PlatformManager : IPlatformManager
         long orgId, UpdateOrganizationPlanRequestDto request, CancellationToken ct = default)
     {
         // Ensures target exists and is NOT the reserved GRAIN-PLATFORM org
-        await GetOrganizationByIdAsync(orgId, ct);
+        var existing = await GetOrganizationByIdAsync(orgId, ct);
+        var planCode = request.SubscriptionPlan.Trim().ToUpperInvariant();
+        var planChanged = !string.Equals(existing.SubscriptionPlan, planCode, StringComparison.OrdinalIgnoreCase);
+        await EnsurePlanExistsAsync(planCode, requireActive: planChanged, ct);
 
         const string sql = """
             UPDATE organization_master
@@ -438,6 +447,7 @@ public sealed class PlatformManager : IPlatformManager
                 phone = @Phone,
                 subscription_plan = @Plan,
                 subscription_status = @Status,
+                subscription_expires_on = @ExpiresOn,
                 max_warehouses = @MaxWarehouses,
                 is_active = @IsActive,
                 modified_by = @ModifiedBy
@@ -450,8 +460,9 @@ public sealed class PlatformManager : IPlatformManager
             LegalName = request.LegalName.Trim(),
             Email = request.Email.Trim().ToLowerInvariant(),
             Phone = request.Phone.Trim(),
-            Plan = request.SubscriptionPlan.Trim().ToUpperInvariant(),
+            Plan = planCode,
             Status = request.SubscriptionStatus.Trim().ToUpperInvariant(),
+            ExpiresOn = request.SubscriptionExpiresOn,
             request.MaxWarehouses,
             request.IsActive,
             ModifiedBy = _tenant.UserId,
@@ -489,5 +500,153 @@ public sealed class PlatformManager : IPlatformManager
             """,
             new { Hash = hash, ModifiedBy = adminUserId, OrgId = orgId, UserId = adminUserId },
             cancellationToken: ct);
+    }
+
+    public Task<IReadOnlyList<SubscriptionPlanDto>> GetPlansAsync(CancellationToken ct = default)
+    {
+        const string sql = """
+            SELECT
+                p.plan_id,
+                p.plan_code,
+                p.plan_name,
+                p.description,
+                p.default_max_warehouses,
+                p.monthly_price,
+                p.annual_price,
+                p.duration_days,
+                p.is_active,
+                (SELECT COUNT(*)::INT FROM organization_master o
+                 WHERE o.subscription_plan = p.plan_code AND o.organization_code <> @PlatformCode) AS organization_count,
+                p.created_on,
+                p.modified_on
+            FROM subscription_plan_master p
+            ORDER BY p.is_active DESC, p.monthly_price ASC, p.plan_code ASC;
+            """;
+
+        return _dbHelper.QueryAsync<SubscriptionPlanDto>(sql, new { PlatformCode = PlatformOrgCode }, cancellationToken: ct);
+    }
+
+    public async Task<SubscriptionPlanDto> CreatePlanAsync(SaveSubscriptionPlanRequestDto request, CancellationToken ct = default)
+    {
+        var code = request.PlanCode.Trim().ToUpperInvariant();
+        var exists = await _dbHelper.ExecuteScalarAsync<bool>(
+            "SELECT EXISTS (SELECT 1 FROM subscription_plan_master WHERE UPPER(plan_code) = @Code);",
+            new { Code = code }, cancellationToken: ct);
+        if (exists)
+        {
+            throw new ConflictException($"Subscription plan code '{code}' already exists.");
+        }
+
+        const string sql = """
+            INSERT INTO subscription_plan_master (
+                plan_code, plan_name, description, default_max_warehouses,
+                monthly_price, annual_price, duration_days, is_active, created_by
+            )
+            VALUES (
+                @Code, @Name, @Desc, @MaxWh,
+                @MonthlyPrice, @AnnualPrice, @DurationDays, @IsActive, @CreatedBy
+            )
+            RETURNING plan_id;
+            """;
+
+        var planId = await _dbHelper.ExecuteScalarAsync<long>(sql, new
+        {
+            Code = code,
+            Name = request.PlanName.Trim(),
+            Desc = request.Description?.Trim(),
+            MaxWh = request.DefaultMaxWarehouses,
+            request.MonthlyPrice,
+            request.AnnualPrice,
+            request.DurationDays,
+            request.IsActive,
+            CreatedBy = _tenant.UserId
+        }, cancellationToken: ct);
+
+        return await GetPlanByIdAsync(planId, ct);
+    }
+
+    public async Task<SubscriptionPlanDto> UpdatePlanAsync(long planId, SaveSubscriptionPlanRequestDto request, CancellationToken ct = default)
+    {
+        await GetPlanByIdAsync(planId, ct);
+        var code = request.PlanCode.Trim().ToUpperInvariant();
+
+        var duplicate = await _dbHelper.ExecuteScalarAsync<bool>(
+            "SELECT EXISTS (SELECT 1 FROM subscription_plan_master WHERE UPPER(plan_code) = @Code AND plan_id <> @PlanId);",
+            new { Code = code, PlanId = planId }, cancellationToken: ct);
+        if (duplicate)
+        {
+            throw new ConflictException($"Subscription plan code '{code}' is already used by another plan.");
+        }
+
+        const string sql = """
+            UPDATE subscription_plan_master
+            SET plan_code = @Code,
+                plan_name = @Name,
+                description = @Desc,
+                default_max_warehouses = @MaxWh,
+                monthly_price = @MonthlyPrice,
+                annual_price = @AnnualPrice,
+                duration_days = @DurationDays,
+                is_active = @IsActive,
+                modified_by = @ModifiedBy
+            WHERE plan_id = @PlanId;
+            """;
+
+        await _dbHelper.ExecuteAsync(sql, new
+        {
+            Code = code,
+            Name = request.PlanName.Trim(),
+            Desc = request.Description?.Trim(),
+            MaxWh = request.DefaultMaxWarehouses,
+            request.MonthlyPrice,
+            request.AnnualPrice,
+            request.DurationDays,
+            request.IsActive,
+            ModifiedBy = _tenant.UserId,
+            PlanId = planId
+        }, cancellationToken: ct);
+
+        return await GetPlanByIdAsync(planId, ct);
+    }
+
+    private async Task<SubscriptionPlanDto> GetPlanByIdAsync(long planId, CancellationToken ct)
+    {
+        const string sql = """
+            SELECT
+                p.plan_id,
+                p.plan_code,
+                p.plan_name,
+                p.description,
+                p.default_max_warehouses,
+                p.monthly_price,
+                p.annual_price,
+                p.duration_days,
+                p.is_active,
+                (SELECT COUNT(*)::INT FROM organization_master o
+                 WHERE o.subscription_plan = p.plan_code AND o.organization_code <> @PlatformCode) AS organization_count,
+                p.created_on,
+                p.modified_on
+            FROM subscription_plan_master p
+            WHERE p.plan_id = @PlanId;
+            """;
+
+        return await _dbHelper.QueryFirstOrDefaultAsync<SubscriptionPlanDto>(
+            sql, new { PlanId = planId, PlatformCode = PlatformOrgCode }, cancellationToken: ct)
+            ?? throw new NotFoundException("Subscription plan not found.");
+    }
+
+    private async Task EnsurePlanExistsAsync(string planCode, bool requireActive, CancellationToken ct)
+    {
+        var isActive = await _dbHelper.ExecuteScalarAsync<bool?>(
+            "SELECT is_active FROM subscription_plan_master WHERE UPPER(plan_code) = @Code LIMIT 1;",
+            new { Code = planCode }, cancellationToken: ct);
+        if (isActive is null)
+        {
+            throw new AppException($"Subscription plan '{planCode}' does not exist.");
+        }
+        if (requireActive && isActive == false)
+        {
+            throw new AppException($"Subscription plan '{planCode}' is inactive and cannot be assigned.");
+        }
     }
 }

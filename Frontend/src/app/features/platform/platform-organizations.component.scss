@@ -84,3 +84,18 @@
   background: #e0f2fe;
   color: #075985;
 }
+
+.tab-content {
+  padding-top: 16px;
+}
+
+.tab-action-bar {
+  display: flex;
+  justify-content: flex-end;
+  margin-bottom: 14px;
+}
+
+.expired-text {
+  color: #b91c1c;
+  font-weight: 600;
+}
